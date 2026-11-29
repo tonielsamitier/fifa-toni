@@ -10,7 +10,7 @@
 // ---------------------------------------------------------------------------
 
 import { LIGAS, equiposDeLiga, equipoPorId, ligaPorId, jugadoresDe, mediaDe } from './ligasEquipos.js';
-import { plantillaDeClub, selloDeTemporada } from './plantillas.js';
+import { plantillaDeClub, potencialDeClub, selloDeTemporada } from './plantillas.js';
 
 export const CLAVE_TEMPORADA = 'fifaToni.temporada.v1';
 export const JORNADAS = 7;              // 8 clubes: una vuelta, todos contra todos
@@ -288,21 +288,36 @@ export function plantillaDe(clubId) {
 
 // Quién marca: los delanteros mucho, los medios bastante, los defensas poco y
 // el portero casi nunca; y los siete titulares más que los del banquillo.
+function elegirPorPeso(lista, pesos, azar) {
+  const total = pesos.reduce((a, b) => a + b, 0);
+  if (!(total > 0)) return lista[lista.length - 1];
+  let r = azar() * total;
+  for (let i = 0; i < lista.length; i++) {
+    r -= pesos[i];
+    if (r <= 0) return lista[i];
+  }
+  return lista[lista.length - 1];
+}
+
+// Ocho de cada diez goles de un partido simulado son de un delantero o de un
+// medio de 90 o 100 (Mbappé, Haaland, Lamine Yamal, Kane, Salah, Lautaro...),
+// para que los cracks peleen de verdad la Bota de Oro y el Balón de Oro. El
+// otro par de goles se reparte entre los demás, defensas y porteros incluidos.
+const GOLES_DE_CRACK = 0.80;
+
 function elegirAnotador(plantilla, azar) {
   const titulares = new Set(plantilla.titulares || []);
-  const pesos = plantilla.jugadores.map((j) => {
-    const base = j.rol === 'FWD' ? 7 : j.rol === 'MID' ? 4 : j.rol === 'DEF' ? 1.2 : 0.15;
-    // Un jugador de nivel 90 o 100 marca bastante más que uno de 50.
-    const nivel = 0.55 + ((j.nivel || 75) / 100) * 0.9;
-    return base * (titulares.has(j.id) ? 2 : 1) * nivel;
-  });
-  const total = pesos.reduce((a, b) => a + b, 0);
-  let r = azar() * total;
-  for (let i = 0; i < pesos.length; i++) {
-    r -= pesos[i];
-    if (r <= 0) return plantilla.jugadores[i];
-  }
-  return plantilla.jugadores[plantilla.jugadores.length - 1];
+  const jugadores = plantilla.jugadores || [];
+  if (!jugadores.length) return null;
+  const pesoRol = (j) => (j.rol === 'FWD' ? 7 : j.rol === 'MID' ? 4 : j.rol === 'DEF' ? 1.2 : 0.15);
+  // Un jugador de nivel 90 o 100 marca bastante más que uno de 50.
+  const pesoNivel = (j) => 0.55 + ((j.nivel || 75) / 100) * 0.9;
+  const peso = (j) => pesoRol(j) * pesoNivel(j) * (titulares.has(j.id) ? 2 : 1);
+  const cracks = jugadores.filter((j) => (j.nivel || 0) >= 90 && (j.rol === 'FWD' || j.rol === 'MID'));
+  if (cracks.length && azar() < GOLES_DE_CRACK) return elegirPorPeso(cracks, cracks.map(peso), azar);
+  const resto = jugadores.filter((j) => !cracks.includes(j));
+  if (resto.length) return elegirPorPeso(resto, resto.map(peso), azar);
+  return elegirPorPeso(jugadores, jugadores.map(peso), azar);
 }
 
 // Suma a un mapa { 'club|jugador': goles } los goles de un club en un partido.
@@ -521,7 +536,19 @@ export function potencialDePlantilla(plantilla) {
 // El Potencial de un club con su plantilla de serie: el que se enseña en
 // Fichajes y el que entra en los partidos simulados.
 export function potencialClub(clubId) {
-  return potencialDeJugadores(jugadoresDe(clubId));
+  if (!clubId) return 0;
+  // Los SIETE TITULARES de verdad: la alineación guardada (o la de serie) y sus
+  // fichajes. Antes se sumaba la lista del club sin mirar quién juega, y por eso
+  // la comparación de Potenciales salía mal en cuanto el míster cambiaba un
+  // titular o fichaba.
+  let siete = 0;
+  try {
+    siete = potencialDeClub(clubId);
+  } catch (err) {
+    siete = 0;
+  }
+  if (siete > 0) return siete;
+  return potencialDeJugadores(jugadoresDe(clubId).slice(0, 7));
 }
 
 // --------------------------------------------------------------- la fuerza
@@ -549,10 +576,11 @@ function poisson(media, azar) {
 }
 
 // La regla del 1 al 10 de los partidos simulados. Con Potenciales distintos se
-// tira un número entero del 1 al 10: del 1 al 5 (50 %) gana el favorito, el de
-// más Potencial; el 6 o el 7 (20 %) empatan; y el 8, el 9 o el 10 (30 %) salta
-// la sorpresa y gana el de menos Potencial. Con el mismo Potencial el resultado
-// es un sorteo equilibrado: victoria local, empate o victoria visitante.
+// tira un número entero del 1 al 10: del 1 al 6 (60 %) gana el favorito, el de
+// más Potencial; el 7 o el 8 (20 %) empatan; y el 9 o el 10 (20 %) salta la
+// sorpresa y gana el de menos Potencial. Si la diferencia pasa de 40 puntos el
+// favorito gana con el 1-8 (80 %), para que los modestos no le ganen la liga a
+// un grande. Con el mismo Potencial el resultado es un sorteo equilibrado.
 export function tiradaSorpresa(azar = Math.random) {
   return 1 + Math.min(9, Math.max(0, Math.floor(azar() * 10)));
 }
@@ -588,15 +616,22 @@ export function marcadorSimulado(local, visitante, azar = Math.random) {
   }
 
   const favoritoLocal = pl > pv;
+  const dif = Math.abs(pl - pv);
   const tirada = tiradaSorpresa(azar);
 
-  if (tirada <= 5) {                       // 1-5: gana el favorito
+  // Con 40 puntos o más de Potencial el grande casi no perdona: la sorpresa
+  // baja del 20 % al 10 %, así un modesto no acaba ganando la liga por delante
+  // de un gigante.
+  const ganaHasta = dif > 40 ? 8 : 6;
+  const empataHasta = dif > 40 ? 9 : 8;
+
+  if (tirada <= ganaHasta) {               // 1-6 (o 1-8): gana el de más Potencial
     const g = marcadorGanador(azar);
     return favoritoLocal ? g : [g[1], g[0]];
   }
-  if (tirada <= 7) return marcadorEmpate(azar);   // 6-7: empate
+  if (tirada <= empataHasta) return marcadorEmpate(azar);   // 7-8: empate
 
-  const g = marcadorGanador(azar);         // 8-10: la sorpresa
+  const g = marcadorGanador(azar);         // 9-10: la sorpresa
   return favoritoLocal ? [g[1], g[0]] : g;
 }
 

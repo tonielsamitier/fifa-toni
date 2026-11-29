@@ -163,14 +163,22 @@ export class Game {
     const dif = hayDatos ? mio - suyo : 0;
     this.diferenciaPotencial = dif;
 
-    let casa = { ritmo: 1, punteria: 1, intercepcion: 1 };
-    let fuera = { ritmo: 1, punteria: 1, intercepcion: 1 };
+    let casa = { ritmo: 1, punteria: 1, intercepcion: 1, acoso: 1 };
+    let fuera = { ritmo: 1, punteria: 1, intercepcion: 1, acoso: 1 };
     if (dif > 20) {
-      casa = { ritmo: 1.06, punteria: 1.20, intercepcion: 1.35 };
-      fuera = { ritmo: 0.94, punteria: 0.82, intercepcion: 0.85 };
+      casa = { ritmo: 1.06, punteria: 1.20, intercepcion: 1.35, acoso: 1.03 };
+      fuera = { ritmo: 0.94, punteria: 0.82, intercepcion: 0.85, acoso: 0.95 };
     } else if (dif < -20) {
-      casa = { ritmo: 0.95, punteria: 0.85, intercepcion: 0.86 };
-      fuera = { ritmo: 1.05, punteria: 1.16, intercepcion: 1.30 };
+      casa = { ritmo: 0.95, punteria: 0.85, intercepcion: 0.86, acoso: 0.95 };
+      fuera = { ritmo: 1.05, punteria: 1.16, intercepcion: 1.30, acoso: 1.06 };
+    }
+    // Con más de 40 puntos de Potencial el partido se pone cuesta arriba de
+    // verdad: el grande presiona más y mueve el balón más rápido, y hay que
+    // jugar muy bien para ganarle.
+    if (dif < -40) {
+      fuera = { ritmo: 1.09, punteria: 1.22, intercepcion: 1.32, acoso: 1.10 };
+    } else if (dif > 40) {
+      casa = { ritmo: 1.09, punteria: 1.24, intercepcion: 1.34, acoso: 1.06 };
     }
     this.ventaja = dif > 20 ? 'aFavor' : dif < -20 ? 'enContra' : 'parejo';
 
@@ -179,6 +187,7 @@ export class Game {
         p.ritmoExtra = f.ritmo;
         p.punteria = f.punteria;
         p.intercepcion = f.intercepcion;
+        p.acoso = f.acoso;
       }
     };
     poner(this.userTeam || 'home', casa);

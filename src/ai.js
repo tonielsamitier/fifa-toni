@@ -230,20 +230,31 @@ function carrierDecision(game, p, team, dir, opp) {
   if (p.kickCooldown > 0) return;
 
   const pressurised = marker.dist < CFG.player.pressureRadius;
-  const laneAngle = Math.abs(Math.atan2(goal.y - p.y, goal.x - p.x));
-  const clearShot = Math.abs(goal.y - p.y) < 16 && dGoal < CFG.player.shotRange;
+  // El nivel se nota a la hora de chutar: un 90 o un 100 dispara desde más
+  // lejos y no se lo piensa dos veces dentro del área. Y si el rival tiene más
+  // Potencial Total que tú, todavía busca el gol antes.
+  const calidadTiro = nivelFactor(p.nivel);
+  const aprieta = game.ventaja === 'enContra' ? 1 : 0;
+  const alcanceTiro = CFG.player.shotRange * (1 + 0.35 * calidadTiro + 0.15 * aprieta);
+  const buenAngulo = Math.abs(goal.y - p.y) < 22;
+  const enElArea = dGoal < 20;
+  const animo = Math.min(0.97, CALMA.animoTiro + 0.30 * calidadTiro + (enElArea ? 0.12 : 0) + 0.08 * aprieta);
+  const clearShot = buenAngulo && dGoal < alcanceTiro;
 
-  if (clearShot && (!pressurised || marker.dist < 3.2) && Math.random() < CALMA.animoTiro) {
-    const power = clamp(0.42 + (1 - dGoal / CFG.player.shotRange) * 0.58, 0.35, 1) * CALMA.potencia;
+  if (clearShot && (!pressurised || enElArea || marker.dist < 3.2) && Math.random() < animo) {
+    // Pega más fuerte cuanto mejor es: la empalma un 100 de un rival grande.
+    const fuerza = (0.86 + 0.30 * calidadTiro) * (1 + 0.06 * aprieta);
+    const power = clamp(0.42 + (1 - dGoal / alcanceTiro) * 0.58, 0.35, 1) * CALMA.potencia * fuerza;
     // los delanteros también buscan el palo: cuanto mejor es su media, más
-    // cerca de la escuadra chutan, y el portero tiene que estirarse … pero con
+    // cerca de la escuadra chutan, y el portero tiene que estirarse pero con
     // más tembleque que tú, que no te marquen en cada llegada
     const calidad = nivelFactor(p.nivel);
     const lado = Math.random() < 0.5 ? -1 : 1;
     const boca = Math.max(1.2, CFG.pitch.goalWidth / 2 - 0.5);
-    const donde = HALF_W + lado * boca * (0.35 + 0.5 * calidad + Math.random() * 0.25);
+    // 90 y 100 la ponen en la escuadra: el portero tiene que volar para llegar.
+    const donde = HALF_W + lado * boca * (0.45 + 0.45 * calidad + Math.random() * 0.18);
     game.kickFrom(p, goal.x, donde, 'shot', power, {
-      precision: CALMA.punteria - 0.62 * calidad,
+      precision: Math.max(0.34, CALMA.punteria - 0.80 * calidad),
       lift: lado < 0 ? 1.6 : 0.7
     });
     return;
@@ -267,13 +278,12 @@ function carrierDecision(game, p, team, dir, opp) {
     }
   }
 
-  // otherwise carry it: dribble at the goal, favouring open grass
+  // Con el balón, siempre hacia tu portería: nunca se dribla hacia atrás ni se
+  // mece en la banda. Si va abierto, cierra hacia el centro del marco, que es
+  // donde está el gol.
   p.dribbleX = goal.x;
-  if (Math.abs(goal.y - p.y) > 6) {
-    p.dribbleY = clamp(goal.y + (p.y - goal.y) * 0.55, 4, W - 4);
-  } else {
-    p.dribbleY = clamp(p.y + (Math.random() - 0.5) * 6, 4, W - 4);
-  }
+  const haciaDentro = HALF_W + (p.y - HALF_W) * 0.4;
+  p.dribbleY = clamp(haciaDentro + (Math.random() - 0.5) * 2.4, HALF_W - 14, HALF_W + 14);
 }
 
 export function updateAI(game, dt) {
@@ -318,7 +328,10 @@ export function updateAI(game, dt) {
         carrierDecision(game, p, team, dir, opp);
         const tx = p.dribbleX !== undefined ? p.dribbleX : (dir > 0 ? L : 0);
         const ty = p.dribbleY !== undefined ? p.dribbleY : HALF_W;
-        p.seek(tx, ty, dt, speedBase * 1.02);
+        // Un crack conduce más rápido y gira más seco que uno de 50.
+        const calidadMano = nivelFactor(p.nivel);
+        p.seek(tx, ty, dt, speedBase * 1.02 * (0.96 + 0.10 * calidadMano),
+          CFG.player.accel * (0.86 + 0.30 * calidadMano));
         continue;
       }
 
@@ -335,7 +348,7 @@ export function updateAI(game, dt) {
         // Menos asfixia: el que persigue no es más rápido que tú y, con el
         // balón en tus pies, persigue todavía más blando, para que dé tiempo a
         // levantar la cabeza y pensar el pase.
-        const acoso = carrier && carrier.team === game.userTeam ? CALMA.acosoTuyo : CALMA.acosoSuelto;
+        const acoso = (carrier && carrier.team === game.userTeam ? CALMA.acosoTuyo : CALMA.acosoSuelto) * (p.acoso || 1);
         p.seek(t.x, t.y, dt, CFG.player.sprintSpeed * CFG.player.aiSpeedFactor * acoso);
         // Y sólo entra al balón con una entrada clara, de cerca y esperando su
         // turno: nada de quitártelo al mínimo roce.

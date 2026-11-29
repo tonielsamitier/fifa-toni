@@ -165,9 +165,10 @@ export class Player {
       return;
     }
     // Un jugador de nivel 90 o 100 corre un poco más que uno de 50, y el
-    // ritmoExtra del partido (la ventaja de más de 20 puntos de Potencial) lo
-    // acelera o lo frena un poco más.
-    const ritmo = maxSpeed * (0.95 + 0.10 * (((this.nivel || 75) - 50) / 50)) * (this.ritmoExtra || 1);
+    // ritmoExtra del partido (la ventaja de Potencial) lo acelera o lo frena un
+    // poco más. Al jugador que llevas tú se le deja la velocidad que ya tenía.
+    const curva = this.isUser ? 1 : 0.90 + 0.24 * (((this.nivel || 75) - 50) / 50);
+    const ritmo = maxSpeed * curva * (this.ritmoExtra || 1);
     const desiredX = (dx / d) * ritmo;
     const desiredY = (dy / d) * ritmo;
     const maxDelta = accel * dt;
