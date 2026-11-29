@@ -773,6 +773,10 @@ export function cargarTemporada() {
     liga: equipo.liga,
     club: equipo.id,
     jornada: Math.max(1, Math.min(JORNADAS + 1, datos.jornada | 0 || 1)),
+    // Una temporada cerrada (ya se vio el cierre y se volvió al menú) no se
+    // reabre: al guardarla aquí, la siguiente arranca de cero.
+    cerrada: datos.cerrada === true,
+    enHistorial: typeof datos.enHistorial === 'string' ? datos.enHistorial : '',
     resultados: datos.resultados && typeof datos.resultados === 'object' ? datos.resultados : {},
     // La plantilla se relee del registro de futbolistas: una partida guardada
     // con nombres viejos pasa a tener los de verdad, sin perder la forma ni los

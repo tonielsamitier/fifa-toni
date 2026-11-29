@@ -31,7 +31,7 @@ import {
   vitrinaDeTrofeos, insigniasDeJugador, dibujarBalonMini, dibujarBotaMini
 } from './vitrina.js';
 import {
-  JORNADAS, formaDe, crearTemporada, cargarTemporada, guardarTemporada,
+  JORNADAS, formaDe, crearTemporada, crearPlantilla, cargarTemporada, guardarTemporada,
   jugarJornada, tablaDe, partidosDe, campeonesDe, rivalDe, partidoDe,
   titularesDe, banquilloDe, cambiarForma, cambiarTitular, sincronizarPlantilla,
   tablaGoleadores, asegurarGoleadores, olvidarPlantillas,
@@ -2280,11 +2280,18 @@ function cerrarTemporada() {
   tempHueco = -1;
 }
 
-// La temporada guardada de este club, o una nueva si no hay ninguna.
+// La temporada guardada de este club, o una nueva si no hay ninguna. Una
+// temporada ya cerrada (se acabó y se volvió al menú) no se reabre: la
+// siguiente empieza limpia en el paso de entrenador, liga y club.
 function asegurarTemporada() {
   const equipo = clubActual();
   if (!equipo) return null;
   const guardada = cargarTemporada();
+  if (guardada && guardada.cerrada) {
+    temporada = crearTemporada(equipo);
+    guardarTemporada(temporada);
+    return temporada;
+  }
   if (guardada && guardada.club === equipo.id) {
     temporada = guardada;
     // Una temporada guardada antes de las joyas no trae sello: se le pone uno,
@@ -3464,6 +3471,30 @@ function terminarPartidoDeChampions() {
 }
 
 // --- la tanda de penaltis -------------------------------------------------
+// Ganar la tanda: cuatro tiros por equipo y, si siguen empatados, muerte
+// súbita (un tiro cada uno hasta que uno falle y el otro marque).
+function tandaDecidida(t) {
+  const quedanMios = Math.max(0, 4 - t.tirosMio);
+  const quedanSuyos = Math.max(0, 4 - t.tirosSuyo);
+  if (t.penMio > t.penSuyo + quedanSuyos) return true;
+  if (t.penSuyo > t.penMio + quedanMios) return true;
+  if (t.tirosMio >= 4 && t.tirosSuyo >= 4 && t.tirosMio === t.tirosSuyo) {
+    return t.penMio !== t.penSuyo;
+  }
+  return false;
+}
+
+function revisarFinTanda() {
+  if (!tanda || !tandaDecidida(tanda)) return false;
+  tanda.decidida = true;
+  const gana = tanda.penMio > tanda.penSuyo;
+  pintarTanda(gana
+    ? '¡Tanda ganada ' + tanda.penMio + '-' + tanda.penSuyo + '! Sigues vivo.'
+    : 'Tanda perdida ' + tanda.penMio + '-' + tanda.penSuyo + '. El rival pasa.');
+  bloquearTanda(true, true);
+  return true;
+}
+
 function pintarTanda(texto) {
   if (!tanda) return;
   if (penaltiMarcador) {
@@ -3471,13 +3502,31 @@ function pintarTanda(texto) {
   }
   if (penaltiTexto) penaltiTexto.textContent = texto;
   if (penaltiHistorial) {
+    // Dos filas de círculos, una por equipo: verde es gol y rojo es fallo.
     penaltiHistorial.innerHTML = '';
-    tanda.historial.forEach((marca) => {
-      const punto = document.createElement('span');
-      punto.textContent = marca === 'gol' ? '●' : '○';
-      punto.style.color = marca === 'gol' ? '#6ee7a8' : '#ff8080';
-      penaltiHistorial.appendChild(punto);
-    });
+    const linea = (titulo, tiros, activa) => {
+      const fila = document.createElement('div');
+      fila.className = 'tandaFila' + (activa ? ' tandaFilaActiva' : '');
+      const quien = document.createElement('span');
+      quien.className = 'tandaQuien';
+      quien.textContent = titulo;
+      fila.appendChild(quien);
+      const caja = document.createElement('span');
+      caja.className = 'tandaPuntos';
+      const total = Math.max(4, tiros.length);
+      for (let i = 0; i < total; i += 1) {
+        const punto = document.createElement('span');
+        const marca = tiros[i];
+        punto.className = 'tandaPunto'
+          + (marca === 'gol' ? ' tandaGol' : marca === 'fallo' ? ' tandaFallo' : '');
+        punto.textContent = marca ? '●' : '·';
+        caja.appendChild(punto);
+      }
+      fila.appendChild(caja);
+      penaltiHistorial.appendChild(fila);
+    };
+    linea('TÚ', tanda.historial, tanda.turno === 'mio' && !tanda.decidida);
+    linea(tanda.rival, tanda.historialSuyo, tanda.turno === 'suyo' && !tanda.decidida);
   }
 }
 
@@ -3509,6 +3558,7 @@ function abrirTanda(info, golesMios, golesSuyos) {
     esperando: false,
     decidida: false,
     historial: [],
+    historialSuyo: [],
     // los goleadores del partido, guardados aquí porque la tanda puede durar y
     // el motor de juego ya no se vuelve a mirar
     anotadores: anotadoresDelPartido()
@@ -3544,6 +3594,7 @@ function tirarPenalti(dir) {
     tandaReloj = null;
     if (!tanda) return;
     tanda.esperando = false;
+    if (revisarFinTanda()) return;
     pintarTanda('Ahora te toca parar. ¿Hacia dónde te estiras?');
     bloquearTanda(false, false);
   }, 950);
@@ -3558,11 +3609,14 @@ function pararPenalti(dir) {
   const tiro = direcciones[Math.floor(Math.random() * 3)];
   let texto;
   if (Math.random() < 0.1) {
+    tanda.historialSuyo.push('fallo');
     texto = '¡El rival la mandó fuera!';
   } else if (tiro === dir) {
+    tanda.historialSuyo.push('fallo');
     texto = '¡Parada! Te estiraste bien.';
   } else {
     tanda.penSuyo += 1;
+    tanda.historialSuyo.push('gol');
     texto = 'Gol del rival.';
   }
   tanda.tirosSuyo += 1;
@@ -3572,18 +3626,13 @@ function pararPenalti(dir) {
     if (!tanda) return;
     tanda.esperando = false;
     tanda.turno = 'mio';
-    const fin = tanda.tirosMio >= 4 && tanda.tirosSuyo >= 4 && tanda.penMio !== tanda.penSuyo;
-    if (fin) {
-      tanda.decidida = true;
-      const gana = tanda.penMio > tanda.penSuyo;
-      pintarTanda(gana
-        ? '¡Tanda ganada ' + tanda.penMio + '-' + tanda.penSuyo + '! Sigues vivo.'
-        : 'Tanda perdida ' + tanda.penMio + '-' + tanda.penSuyo + '. El rival pasa.');
-      bloquearTanda(true, true);
-    } else {
-      pintarTanda('Te toca chutar. Elige dónde.');
-      bloquearTanda(false, false);
-    }
+    if (revisarFinTanda()) return;
+    // a partir del cuarto tiro de cada uno, muerte súbita
+    const muerteSubita = tanda.tirosMio >= 4 && tanda.tirosSuyo >= 4;
+    pintarTanda(muerteSubita
+      ? 'Muerte súbita: el que falle y vea marcar al otro, pierde. Te toca chutar.'
+      : 'Te toca chutar. Elige dónde.');
+    bloquearTanda(false, false);
   }, 950);
 }
 
@@ -3649,9 +3698,13 @@ function mostrarEliminado(rondaPerdida) {
 
 function cogerEquipo(clubId) {
   const champ = asegurarChampions();
-  if (!champ) return;
+  if (!champ || !temporada) return;
   champ.club = clubId;
   champ.tomado = true;
+  // Se cambia de club de verdad: la plantilla del equipo anterior se tira
+  // entera y se cargan los siete titulares reales del club nuevo, para que
+  // jueguen ellos y sus goles cuenten para los goleadores de ese club.
+  temporada.plantilla = crearPlantilla(clubId);
   guardarTemporada(temporada);
   audio.ui();
   renderCuadro();
@@ -4093,11 +4146,16 @@ function fotoDeTemporada(champ) {
 }
 
 // Guarda la foto en el cajón de las temporadas. Va con red: nunca puede frenar
-// el cierre de la temporada.
+// el cierre de la temporada. Y se apunta UNA sola vez: en cuanto la temporada
+// tiene su sello en el historial, volver a esta pantalla, cambiar de vista o
+// pulsar el botón dos veces no duplica nada.
 function anotarTemporadaEnHistorial(champ) {
+  if (!temporada || !champ) return;
+  if (temporada.enHistorial) return;               // ya está apuntada
   try {
     const foto = fotoDeTemporada(champ);
     if (!foto) return;
+    if (!foto.sello) foto.sello = 'T' + (temporada.club || 'x') + '-' + Date.now();
     anotarTemporada(foto);
     // Y el palmarés: los campeones de las 8 ligas suman una Liga cada uno y el
     // campeón de Europa suma una Champions. `sello` impide contarlo dos veces.
@@ -4106,6 +4164,8 @@ function anotarTemporadaEnHistorial(champ) {
       campeones: foto.ligas.filter((fila) => fila.campeon).map((fila) => fila.campeon.id),
       campeon: foto.campeonDeEuropa
     });
+    temporada.enHistorial = foto.sello;            // queda marcada para siempre
+    guardarTemporada(temporada);
   } catch (err) { /* el HISTORIAL es un adorno: el cierre sigue igual */ }
 }
 
@@ -4121,6 +4181,22 @@ function renderCierre() {
   pintarRetirados(premios);
   showChampStep('cierre');
 }
+
+// El cierre se acaba aquí: la temporada ya está guardada en el HISTORIAL y se
+// marca como cerrada, y se vuelve al menú principal (nunca al cuadro de la
+// Champions). Sin club, EMPEZAR TEMPORADA arranca limpio en el paso de
+// entrenador, liga y club, para la temporada siguiente.
+function finalizarTemporadaYVolverAlMenu() {
+  if (temporada) {
+    temporada.cerrada = true;
+    if (!temporada.enHistorial) temporada.enHistorial = temporada.sello || 'cierre';
+    try { guardarTemporada(temporada); } catch (err) { /* sin sitio: se sigue igual */ }
+    temporada = null;
+  }
+  storeClub(null);
+  openMenu();
+}
+
 
 // El HISTORIAL enseña todas las temporadas jugadas, de la 1 en adelante: la
 // final de la Champions, los dos trofeos individuales y los ocho campeones de
@@ -4237,7 +4313,7 @@ campeonGoleadoresBtn?.addEventListener('click', () => abrirGolChamp('campeon'));
 campeonVolverBtn?.addEventListener('click', () => { audio.ui(); openTemporada(); });
 campeonGalaBtn?.addEventListener('click', abrirGala);
 galaContinuarBtn?.addEventListener('click', () => { audio.ui(); renderCierre(); });
-cierrePanelBtn?.addEventListener('click', () => { audio.ui(); openTemporada(); });
+cierrePanelBtn?.addEventListener('click', () => { audio.ui(); finalizarTemporadaYVolverAlMenu(); });
 champGolVolverBtn?.addEventListener('click', volverDeGolChamp);
 
 // ------------------------------------------------------------------- start

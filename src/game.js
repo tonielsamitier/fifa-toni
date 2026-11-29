@@ -384,16 +384,24 @@ export class Game {
     // le pega mucho más fuerte y le mete efecto; un 50 se va hasta un metro
     // fuera del palo y su tiro sale flojo (la fuerza la pone kickFrom).
     const calidad = nivelFactor(p.nivel);
-    const boca = Math.max(0.9, medio - 0.42);
+    // A bocajarro el tiro va entre los tres palos: dentro del área no se falla
+    // el marco, se busca el hueco y el balón entra o lo para el portero.
+    const dGoal = Math.hypot(goal.x - this.ball.x, goal.y - this.ball.y);
+    const bocajarro = dGoal < 18;
+    const boca = Math.max(0.9, medio - (bocajarro ? 0.95 : 0.42));
     let aimY = HALF_W + lado * boca * cercania;
-    aimY += (Math.random() - 0.5) * 2 * (1 - calidad) * 1.25 * VENTAJA.rumboMio;
-    aimY = clamp(aimY, MOUTH_Y0 - 0.9, MOUTH_Y1 + 0.9);
+    aimY += (Math.random() - 0.5) * 2 * (1 - calidad) * (bocajarro ? 0.30 : 1.25) * VENTAJA.rumboMio;
+    // Dentro del área el balón nunca se va fuera del marco; desde lejos, sí
+    // puede irse al lado del palo como antes.
+    aimY = bocajarro
+      ? clamp(aimY, MOUTH_Y0 + 0.32, MOUTH_Y1 - 0.32)
+      : clamp(aimY, MOUTH_Y0 - 0.9, MOUTH_Y1 + 0.9);
     // arriba el balón sube al palo alto; abajo va raso al palo bajo
     const lift = lado < 0 ? 1.9 : 0.55;
     const hacia = goal.x > this.ball.x ? 1 : -1;
     const curva = lado * hacia * (0.04 + 0.20 * calidad);
     this.kickFrom(p, goal.x, aimY, 'shot', clamp(power, 0.25, 1), {
-      precision: (1.30 - 0.85 * calidad) * VENTAJA.precisionMia,
+      precision: (1.30 - 0.85 * calidad) * VENTAJA.precisionMia * (bocajarro ? 0.35 : 1),
       lift: lift,
       curva: curva
     });
@@ -583,11 +591,11 @@ export class Game {
     if (this.phase === 'fulltime') {
       this.timer -= dt;
       if (this.timer <= 0) {
-        if (this.score.home === this.score.away) {
-          this.startPens();
-        } else {
-          this.endMatch();
-        }
+        // Un empate se queda en empate. En Liga reparte un punto a cada uno, y
+        // la tanda de la Champions la lanza main.js, así que el motor termina
+        // el partido sin abrir nunca una tanda por su cuenta: antes salía una
+        // tanda en los partidos de liga y otra repetida después.
+        this.endMatch();
       }
       return;
     }
@@ -756,6 +764,12 @@ export class Game {
           const dureza = clamp((b.speed - 16) / 34, 0, 1);
           const altura = clamp(b.z / CFG.pitch.goalHeight, 0, 1);
           reach *= 1 - (0.52 * dureza + 0.28 * altura) * (1 - 0.55 * calidadGK);
+        }
+        if (b.speed > 14) {
+          // Y con el balón en marcha sólo la para si de verdad le llega al
+          // cuerpo o a la mano: antes cubría un círculo de más de dos metros y
+          // se llevaba balones que pasaban a un metro y medio de él.
+          reach = Math.min(reach, 0.90 + 0.35 * calidadGK);
         }
       } else if (!mio && b.speed > 13) {
         // Un balón que vuela (tu chut) sólo lo corta un rival que se lo come:

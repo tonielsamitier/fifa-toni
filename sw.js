@@ -1,10 +1,20 @@
 // ---------------------------------------------------------------------------
 //  Service worker: keeps the whole game on the device so it also starts with
 //  no connection. Every path is relative, so it works from any sub-folder of
-//  GitHub Pages. Bump CACHE when the files change.
+//  GitHub Pages.
+//
+//  Estrategia: RED PRIMERO para la página, los scripts y los estilos, y caché
+//  sólo cuando no hay red. Con esto, en cuanto se suben los archivos nuevos a
+//  GitHub Pages, al recargar (PC o móvil) entra la versión nueva al momento; la
+//  copia guardada sólo se usa sin conexión.
+//
+//  El nombre de la caché NO se escribe a mano: tools/make-dist.ps1 sustituye
+//  b20261129144651 por la fecha del build, así que cada build trae un service worker
+//  distinto, el navegador lo instala y borra la caché anterior.
 // ---------------------------------------------------------------------------
 
-const CACHE = 'futbol-arcade-v32';
+const BUILD = 'b20261129144651';
+const CACHE = 'futbol-arcade-' + BUILD;
 
 const SHELL = [
   './',
@@ -42,6 +52,11 @@ const SHELL = [
   './icons/icon-maskable-512.png'
 ];
 
+// Lo que se pide a la red primero: la página y el código. Las fotos, los
+// escudos, la música y el vídeo se siguen sacando de la caché (son grandes y no
+// cambian), y así el juego abre rápido incluso con mala cobertura.
+const RED_PRIMERO = /\.(?:html|js|css|webmanifest|json)$/i;
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE)
@@ -59,6 +74,12 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+function guardar(req, res) {
+  if (!res || res.status !== 200 || res.type !== 'basic') return;
+  const copy = res.clone();
+  caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -66,29 +87,33 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // navigations: serve the cached shell, refresh from the network when possible
-  if (req.mode === 'navigate') {
+  const esNavegacion = req.mode === 'navigate';
+  const redPrimero = esNavegacion || RED_PRIMERO.test(url.pathname);
+
+  if (redPrimero) {
+    // Red primero: si hay conexión, lo que se pinta es lo que está publicado
+    // ahora mismo. La copia guardada sólo entra cuando la red falla.
     event.respondWith(
-      fetch(req)
+      fetch(req, esNavegacion ? { cache: 'no-store' } : undefined)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+          guardar(req, res);
           return res;
         })
-        .catch(() => caches.match(req).then((hit) => hit || caches.match('./index.html')))
+        .catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => {
+          if (hit) return hit;
+          if (esNavegacion) return caches.match('./index.html');
+          return new Response('', { status: 504, statusText: 'sin conexión' });
+        }))
     );
     return;
   }
 
-  // everything else: cache first, then network (and keep what comes back)
+  // Fotos, música y vídeo: caché primero, y lo que llega se queda guardado.
   event.respondWith(
     caches.match(req).then((hit) => {
       if (hit) return hit;
       return fetch(req).then((res) => {
-        if (res && res.status === 200 && res.type === 'basic') {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
-        }
+        guardar(req, res);
         return res;
       });
     })

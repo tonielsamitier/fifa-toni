@@ -27,9 +27,11 @@ const CALMA = {
   entrada: 1.05,        // tiene que estar a este radio (× tackleRadius) para entrar
   esperaEntrada: 1.15,  // segundos entre una entrada suya y la siguiente
   esperaEntradaIA: 0.75,// lo mismo cuando el balón es del otro equipo de la IA
-  punteria: 1.45,       // dispersión de su chut (más = menos puntería)
+  punteria: 1.15,       // dispersión de su chut (más = menos puntería)
+  pase: 0.95,           // dispersión de su pase con una media de 50 (×)
+  paseNivel: 0.55,      // y cuánto la mejora cada punto de media (un 100 baja a 0.40)
   potencia: 0.95,       // pega un pelín más flojo
-  animoTiro: 0.72,      // y chuta menos veces de las que podría
+  animoTiro: 0.80,      // y chuta casi siempre que puede
   estiradaPortero: 0.85,// su portero se estira menos
   reaccionPortero: 1.15 // y tarda algo más en reaccionar
 };
@@ -241,7 +243,7 @@ function carrierDecision(game, p, team, dir, opp) {
     const boca = Math.max(1.2, CFG.pitch.goalWidth / 2 - 0.5);
     const donde = HALF_W + lado * boca * (0.35 + 0.5 * calidad + Math.random() * 0.25);
     game.kickFrom(p, goal.x, donde, 'shot', power, {
-      precision: CALMA.punteria - 0.75 * calidad,
+      precision: CALMA.punteria - 0.62 * calidad,
       lift: lado < 0 ? 1.6 : 0.7
     });
     return;
@@ -256,7 +258,11 @@ function carrierDecision(game, p, team, dir, opp) {
       const tx = mate.x + Math.sign(mate.x - p.x) * lead * 1.6;
       const ty = mate.y + mate.vy * 0.2;
       const kind = Math.abs(mate.y - p.y) > 18 ? 'cross' : 'pass';
-      game.kickFrom(p, clamp(tx, 1, L - 1), clamp(ty, 1, W - 1), kind, clamp(pass.score / 14 + 0.4, 0.4, 1));
+      // El pase también se afina con la media: los equipos de más potencial
+      // mueven el balón con más tino y llegan con peligro.
+      const finoPase = Math.max(0.30, CALMA.pase - CALMA.paseNivel * nivelFactor(p.nivel));
+      game.kickFrom(p, clamp(tx, 1, L - 1), clamp(ty, 1, W - 1), kind,
+        clamp(pass.score / 14 + 0.4, 0.4, 1), { precision: finoPase });
       return;
     }
   }

@@ -1806,13 +1806,48 @@ body:has(.screen:not([hidden])) #pauseBtn { display: none; }
 
 .penaltiHistorial {
   display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
   margin-bottom: 12px;
   min-height: 22px;
   font-size: 0.9rem;
 }
+
+/* Una fila por equipo: el nombre y sus tiros, verde = gol y rojo = fallo. */
+.tandaFila {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  max-width: 100%;
+}
+
+.tandaFilaActiva { background: rgba(255, 255, 255, 0.09); }
+
+.tandaQuien {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #c9d8e6;
+  text-transform: uppercase;
+  max-width: 42vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tandaPuntos { display: flex; gap: 4px; }
+
+.tandaPunto {
+  font-size: 1rem;
+  line-height: 1;
+  color: rgba(231, 241, 251, 0.28);
+}
+
+.tandaGol { color: #5ee39a; text-shadow: 0 0 8px rgba(94, 227, 154, 0.55); }
+.tandaFallo { color: #ff6b6b; text-shadow: 0 0 8px rgba(255, 107, 107, 0.45); }
 
 .penaltiHistorial b { color: #6ee7a8; }
 .penaltiHistorial i { color: #ff8080; font-style: normal; }
