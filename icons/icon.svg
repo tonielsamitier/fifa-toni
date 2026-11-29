@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Fútbol arcade">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#20b96a"/>
+      <stop offset="1" stop-color="#0b5c3a"/>
+    </linearGradient>
+    <radialGradient id="ball" cx="0.38" cy="0.32" r="0.8">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.8" stop-color="#f0f4f8"/>
+      <stop offset="1" stop-color="#c6d2dc"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+  <g opacity="0.16" fill="#ffffff">
+    <rect x="0" y="86" width="512" height="58"/>
+    <rect x="0" y="202" width="512" height="58"/>
+    <rect x="0" y="318" width="512" height="58"/>
+    <rect x="0" y="434" width="512" height="58"/>
+  </g>
+  <g fill="none" stroke="#ffffff" stroke-width="10" opacity="0.85">
+    <circle cx="256" cy="256" r="150"/>
+    <path d="M256 106v300"/>
+  </g>
+  <circle cx="256" cy="256" r="118" fill="url(#ball)"/>
+  <g fill="#1d242b">
+    <path d="M256 196l38 28-14 45h-48l-14-45z"/>
+    <path d="M256 130l17 24-17 24-17-24z"/>
+    <path d="M156 214l28 4 10 30-24 18-22-26z"/>
+    <path d="M356 214l8 26-22 26-24-18 10-30z"/>
+    <path d="M212 340l16-18h56l16 18-22 26h-44z"/>
+  </g>
+  <circle cx="256" cy="256" r="118" fill="none" stroke="#1d242b" stroke-width="7" opacity="0.55"/>
+</svg>

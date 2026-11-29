@@ -1,0 +1,2960 @@
+/* ---------------------------------------------------------------------------
+   Layout, menus and the on-screen controls.
+   The canvas always fills the window; the stick and the buttons float above it
+   on every device, so the game can be played with a finger or with the mouse.
+--------------------------------------------------------------------------- */
+
+:root {
+  --ink: #eaf2fb;
+  --ink-dim: #9fb3c6;
+  --panel: rgba(12, 24, 34, 0.92);
+  --panel-line: rgba(255, 255, 255, 0.12);
+  --accent: #37d67a;
+  --accent-2: #ffd83a;
+  --shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;      /* a drag on the pitch never pulls the page down */
+  background: #07131b;
+  color: var(--ink);
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* No pinch zoom, no double-tap zoom, no sideways swipe on the game itself:
+   the controls below say touch-action: none for themselves. */
+body { touch-action: manipulation; }
+
+#stage {
+  position: fixed;
+  inset: 0;
+  display: block;
+}
+
+#game {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+/* ------------------------------------------------------------------ menús */
+.screen {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
+  background:
+    radial-gradient(1200px 700px at 50% -10%, rgba(55, 214, 122, 0.18), transparent 60%),
+    radial-gradient(900px 600px at 50% 120%, rgba(47, 111, 224, 0.22), transparent 60%),
+    rgba(4, 12, 18, 0.82);
+  backdrop-filter: blur(6px);
+  z-index: 20;
+  overflow: auto;
+}
+.screen.thin { background: rgba(4, 12, 18, 0.68); }
+.screen[hidden] { display: none; }
+
+/* ------------------------------------------------ pantalla negra de entrada
+   One tone of black, nothing else, with a single centred button. It is the tap
+   that unlocks the sound, so it is the first thing anyone sees. */
+.screen.overlay {
+  background: #000;
+  backdrop-filter: none;
+  padding: 0;
+  z-index: 40;
+}
+.screen.overlay[hidden] { display: none; }
+
+#intro { animation: fadeIn 0.4s ease-out; }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+.enter {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  padding: clamp(20px, 4vw, 34px) clamp(26px, 6vw, 58px);
+  border-radius: 22px;
+  border: 2px solid rgba(94, 224, 255, 0.55);
+  background: radial-gradient(circle at 50% 0%, rgba(58, 176, 255, 0.22), rgba(6, 16, 26, 0.9) 70%);
+  color: #eafcff;
+  box-shadow: 0 0 32px rgba(56, 190, 255, 0.35), inset 0 0 20px rgba(56, 190, 255, 0.14);
+  max-width: min(560px, 88vw);
+  transition: transform 0.12s ease, box-shadow 0.2s ease;
+}
+.enter:hover { box-shadow: 0 0 44px rgba(56, 190, 255, 0.55), inset 0 0 24px rgba(56, 190, 255, 0.2); }
+.enter:active { transform: scale(0.98); }
+.enter-kicker {
+  font-size: clamp(10px, 2vw, 13px);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: rgba(200, 238, 255, 0.7);
+}
+.enter-text {
+  font-family: "Impact", "Haettenschweiler", "Arial Narrow Bold", "Segoe UI", system-ui, sans-serif;
+  font-style: italic;
+  font-weight: 900;
+  font-size: clamp(26px, 7vw, 54px);
+  letter-spacing: 0.02em;
+  line-height: 1;
+  text-shadow: 0 0 10px rgba(120, 225, 255, 0.9), 0 0 28px rgba(40, 170, 255, 0.75);
+}
+.enter-note { font-size: clamp(11px, 2.2vw, 14px); color: rgba(200, 238, 255, 0.62); }
+
+/* --------------------------------------------------------------- el vídeo */
+.screen.overlay.film {
+  place-items: stretch;
+  background: #000;
+  overflow: hidden;
+  z-index: 45;
+  animation: none;
+}
+#introVideo,
+#videoPasoFilm {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;      /* the whole frame, never cropped */
+  background: #000;
+  display: block;
+  /* its own compositing layer, so the film is moved by the graphics chip and
+     never repaints the page behind it: a long film on a phone stays smooth */
+  transform: translateZ(0);
+  will-change: transform;
+  backface-visibility: hidden;
+}
+/* the transition films sit on top of everything, the season panel included */
+.videoPaso { z-index: 60; }
+.videoPaso[hidden] { display: none; }
+
+/* While a film plays, every other screen stops moving: no animation, no
+   repaint behind the video, so the film has the phone to itself. The film's own
+   layer is left alone, and the class is removed the moment it closes. */
+body.filmOn .screen:not(.film):not(.videoPaso),
+body.filmOn .screen:not(.film):not(.videoPaso) * {
+  animation-play-state: paused !important;
+}
+.skip {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 2;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  background: rgba(0, 0, 0, 0.45);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: clamp(12px, 2.4vw, 15px);
+  letter-spacing: 0.04em;
+  backdrop-filter: blur(4px);
+}
+.skip:hover { background: rgba(0, 0, 0, 0.65); }
+
+/* -------------------------------------------- fondo de estadio nocturno */
+/* The photo the person supplied fills all three menu screens: cover, centred,
+   never stretched out of shape. Two dark veils on top of it (a vertical one and
+   a vignette) keep the neon title and the buttons readable over any part of the
+   picture, and a flat night colour waits behind while the file loads. */
+.screen.night,
+.screen.night.thin {
+  background-color: #04121c;
+  background-image:
+    radial-gradient(120% 100% at 50% 44%, rgba(1, 7, 13, 0.28) 0%, rgba(1, 7, 13, 0.44) 56%, rgba(1, 7, 13, 0.74) 100%),
+    linear-gradient(180deg, rgba(1, 7, 13, 0.42) 0%, rgba(1, 7, 13, 0.2) 34%, rgba(1, 7, 13, 0.36) 68%, rgba(1, 7, 13, 0.6) 100%),
+    url("./icons/fondo.png");
+  background-position: center, center, center;
+  background-size: cover, cover, cover;
+  background-repeat: no-repeat, no-repeat, no-repeat;
+  backdrop-filter: none;
+}
+
+/* a soft pool of shadow under the whole menu column, so the glow is not lost */
+.screen.night::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;                    /* underneath the cards and the menu column */
+  pointer-events: none;
+  background: radial-gradient(62% 50% at 50% 50%, rgba(0, 0, 0, 0.36), rgba(0, 0, 0, 0) 74%);
+}
+
+.menuWrap {
+  position: relative;
+  z-index: 1;
+  width: min(620px, 94vw);
+  display: grid;
+  justify-items: center;
+  gap: clamp(10px, 1.8vh, 18px);
+  text-align: center;
+  padding: max(8px, env(safe-area-inset-top)) 0 max(8px, env(safe-area-inset-bottom));
+}
+
+/* a quiet dark halo right behind the title and the buttons */
+.menuWrap::before {
+  content: "";
+  position: absolute;
+  inset: -4% -3%;
+  z-index: -1;
+  border-radius: 30px;
+  pointer-events: none;
+  background: radial-gradient(closest-side at 50% 50%, rgba(0, 4, 9, 0.5), rgba(0, 4, 9, 0.14) 72%, rgba(0, 4, 9, 0) 100%);
+}
+
+/* the big glowing title */
+h1.neon {
+  margin: 0;
+  font-family: "Impact", "Haettenschweiler", "Arial Narrow Bold", "Segoe UI", system-ui, sans-serif;
+  font-style: italic;
+  font-weight: 900;
+  text-transform: uppercase;
+  font-size: clamp(42px, 13vw, 118px);
+  line-height: 0.92;
+  letter-spacing: 0.015em;
+  color: #f4feff;
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  -webkit-text-fill-color: #f4feff;
+  text-shadow:
+    0 0 4px rgba(255, 255, 255, 0.95),
+    0 0 14px rgba(140, 235, 255, 0.95),
+    0 0 32px rgba(60, 190, 255, 0.85),
+    0 0 66px rgba(30, 140, 255, 0.7),
+    0 0 110px rgba(20, 90, 255, 0.5),
+    0 10px 26px rgba(0, 0, 0, 0.6);
+  animation: neonPulse 3.2s ease-in-out infinite;
+}
+@keyframes neonPulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.12); }
+}
+.neonSub {
+  margin: 0;
+  color: rgba(190, 230, 255, 0.78);
+  font-size: clamp(11px, 2.4vw, 15px);
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+}
+
+/* the three big buttons */
+.menuBtns {
+  width: 100%;
+  display: grid;
+  gap: clamp(10px, 1.6vh, 16px);
+  margin-top: clamp(6px, 1.4vh, 14px);
+}
+.bigBtn {
+  width: 100%;
+  padding: clamp(15px, 3.1vh, 26px) 20px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #f6fdff;
+  font-weight: 900;
+  font-size: clamp(17px, 3.8vw, 27px);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.05));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 14px 28px rgba(0, 0, 0, 0.45);
+  transition: transform 0.1s ease, filter 0.14s ease, box-shadow 0.14s ease;
+  touch-action: manipulation;
+}
+.bigBtn:hover { filter: brightness(1.08); }
+.bigBtn:active { transform: translateY(2px) scale(0.995); }
+.bigBtn.violet {
+  background: linear-gradient(180deg, #a273ff, #5a27d6);
+  color: #12042c;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 14px 30px rgba(110, 60, 240, 0.42);
+}
+.bigBtn.green {
+  background: linear-gradient(180deg, #4df59a, #0ea55c);
+  color: #032216;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 14px 30px rgba(25, 200, 110, 0.42);
+  font-size: clamp(18px, 4vw, 29px);
+}
+.bigBtn.blue {
+  background: linear-gradient(180deg, #57b9ff, #0d5fd4);
+  color: #031428;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 14px 30px rgba(20, 110, 220, 0.42);
+}
+
+.menuRow { margin-top: 4px; width: 100%; }
+.menuRow .ghost {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #e9f6ff;
+}
+
+/* the provisional screens keep the night background, without the glare */
+#signings, #history { padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom)); }
+
+.card {
+  position: relative;
+  z-index: 1;                    /* above the soft shadow pool of the night background */
+  width: min(760px, 96vw);
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 22px;
+  padding: clamp(16px, 3vw, 30px);
+  box-shadow: var(--shadow);
+  animation: rise 0.32s ease-out;
+}
+.card.small { width: min(420px, 94vw); text-align: center; }
+
+@keyframes rise {
+  from { transform: translateY(14px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+header { text-align: center; margin-bottom: 14px; }
+
+h1 {
+  margin: 0;
+  font-size: clamp(26px, 5.4vw, 44px);
+  letter-spacing: 0.06em;
+  background: linear-gradient(180deg, #ffffff, #8fe2b1);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-shadow: 0 6px 26px rgba(55, 214, 122, 0.25);
+}
+h2 { margin: 0 0 12px; font-size: clamp(20px, 3.6vw, 28px); }
+.tag { margin: 6px 0 0; color: var(--ink-dim); font-size: clamp(12px, 2.2vw, 15px); }
+.tiny { margin: 0 0 4px; color: var(--ink-dim); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+.score { margin: 0 0 18px; font-size: clamp(30px, 6vw, 44px); font-weight: 800; letter-spacing: 0.1em; }
+
+button { font: inherit; cursor: pointer; border-radius: 14px; }
+
+.primary {
+  width: 100%;
+  padding: 14px 18px;
+  border: 0;
+  background: linear-gradient(180deg, #4ce08c, #1fae63);
+  color: #062015;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  font-size: clamp(15px, 2.6vw, 19px);
+  box-shadow: 0 10px 24px rgba(31, 174, 99, 0.35);
+  transition: transform 0.1s ease, filter 0.12s ease;
+}
+.primary:hover { filter: brightness(1.06); }
+.primary:active { transform: translateY(2px) scale(0.995); }
+
+.ghost {
+  flex: 1;
+  padding: 11px 14px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--panel-line);
+  color: var(--ink);
+  font-weight: 700;
+}
+.ghost:hover { background: rgba(255, 255, 255, 0.13); }
+.ghost[hidden] { display: none; }
+
+.row { display: flex; gap: 10px; margin-top: 12px; }
+.card.small .ghost { width: 100%; margin-top: 10px; }
+
+.help { margin-top: 16px; color: var(--ink-dim); font-size: 13px; }
+.help summary { cursor: pointer; font-weight: 700; color: var(--ink); }
+.help ul { margin: 10px 0 0; padding-left: 18px; line-height: 1.65; }
+.help b { color: var(--ink); }
+
+/* ------------------------------------- mandos en pantalla (siempre visibles) */
+/* They stay on screen on a phone and on a PC: one big round stick on the left
+   and three round buttons on the right, all usable with a finger or a mouse. */
+#pad {
+  display: block;
+  position: fixed;
+  inset: auto 0 0 0;
+  height: clamp(170px, 25vh, 250px);
+  pointer-events: none;          /* only the stick and the buttons catch touches */
+  z-index: 10;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: opacity 0.15s linear;
+}
+
+/* While a menu card covers the screen the controls step out of the way; they
+   come back as soon as the match is on. */
+body:has(.screen:not([hidden])) #pad { opacity: 0; visibility: hidden; }
+
+#stick {
+  position: absolute;
+  left: max(18px, env(safe-area-inset-left));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  width: clamp(132px, 22vmin, 168px);
+  height: clamp(132px, 22vmin, 168px);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.06) 70%);
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  box-shadow: inset 0 0 22px rgba(0, 0, 0, 0.22);
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+}
+#stick:active { cursor: grabbing; }
+#knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 40%;
+  height: 40%;
+  margin: -20% 0 0 -20%;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+  transition: transform 0.04s linear;
+  pointer-events: none;
+}
+
+#actions {
+  position: absolute;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-rows: auto auto;
+  gap: 10px;
+  align-items: center;
+  justify-items: center;
+  pointer-events: none;
+}
+
+.action {
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  width: clamp(68px, 11vmin, 86px);
+  height: clamp(68px, 11vmin, 86px);
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  background: rgba(12, 24, 34, 0.5);
+  color: #f6fbff;
+  font-weight: 800;
+  font-size: clamp(10px, 1.7vmin, 13px);
+  letter-spacing: 0.04em;
+  display: grid;
+  place-items: center;
+  backdrop-filter: blur(4px);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.3);
+  transition: transform 0.05s linear, filter 0.05s linear;
+}
+/* semitransparent, each one its own colour */
+.action.pass { grid-column: 1; grid-row: 1; background: rgba(47, 111, 224, 0.62); }
+.action.switch { grid-column: 1; grid-row: 2; background: rgba(47, 191, 99, 0.62); }
+.action.shoot {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  width: clamp(86px, 14vmin, 112px);
+  height: clamp(86px, 14vmin, 112px);
+  background: rgba(232, 64, 47, 0.66);
+  font-size: clamp(12px, 2vmin, 15px);
+}
+.action.held,
+.action:active {
+  filter: brightness(1.35);
+  transform: scale(0.96);
+}
+
+/* ------------------------------------------------------------ chip de pausa */
+.chip {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  right: max(10px, env(safe-area-inset-right));
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(10, 20, 28, 0.55);
+  color: #dceaf7;
+  font-weight: 800;
+  font-size: 12px;
+  z-index: 12;
+  touch-action: none;
+}
+
+/* el chip de pausa es del partido: no pinta nada sobre la pantalla negra,
+   el vídeo ni los menús (ya queda tapado por su z-index, esto lo asegura) */
+body:has(.screen:not([hidden])) #pauseBtn { display: none; }
+
+#selftest-json[hidden] { display: none; }
+
+/* ---------------------------------------- creador del perfil del entrenador */
+/* EMPEZAR TEMPORADA opens this instead of a match. It keeps the same night
+   photo as the menu, darkened further by one extra veil, so the coach's round
+   photo and the big text are the only bright things on the screen. */
+.coach {
+  padding: max(16px, env(safe-area-inset-top)) 14px max(16px, env(safe-area-inset-bottom));
+}
+.coach::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;                    /* over the photo, under the card */
+  pointer-events: none;
+  background: radial-gradient(76% 62% at 50% 42%, rgba(2, 9, 16, 0.34), rgba(2, 9, 16, 0.78) 82%);
+}
+
+/* the discreet way out, top-left, on every step */
+.coachBack {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  z-index: 6;
+  padding: 8px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(6, 16, 24, 0.55);
+  color: rgba(223, 240, 252, 0.9);
+  font-weight: 700;
+  font-size: clamp(11px, 2.5vw, 13px);
+  letter-spacing: 0.06em;
+  backdrop-filter: blur(6px);
+  transition: background 0.12s ease;
+}
+.coachBack:hover { background: rgba(10, 24, 36, 0.8); }
+
+.coachCard {
+  position: relative;
+  z-index: 2;                    /* over the veil and the shadow pool */
+  width: min(520px, 94vw);
+  display: grid;
+  justify-items: center;
+  gap: clamp(8px, 1.5vh, 14px);
+  text-align: center;
+  padding: clamp(16px, 3vh, 26px) clamp(14px, 3vw, 24px);
+  border-radius: 26px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(180deg, rgba(8, 22, 34, 0.84), rgba(4, 13, 22, 0.92));
+  box-shadow: 0 26px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(10px);
+  animation: rise 0.3s ease-out;
+  margin-top: 34px;              /* room for the Volver al menú button above */
+}
+.coachCard[hidden] { display: none; }
+.coachCard h2 {
+  margin: 0;
+  font-size: clamp(19px, 4.4vw, 26px);
+  letter-spacing: 0.04em;
+  color: #f2fbff;
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  text-shadow: 0 0 18px rgba(80, 200, 255, 0.35);
+}
+.coachCard .tag { margin: 0; max-width: 40ch; }
+.coachCard .primary,
+.coachCard .ghost.wide { width: 100%; }
+
+.ghost.wide { flex: none; width: 100%; }
+
+/* the round photo: the canvas is cut to a circle, so this frame is a circle too */
+.coachFace {
+  width: clamp(104px, 27vw, 152px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 50% 34%, #22394d, #08131d 74%);
+  border: 3px solid rgba(255, 255, 255, 0.3);
+  box-shadow: 0 0 0 6px rgba(90, 210, 255, 0.12), 0 18px 40px rgba(0, 0, 0, 0.5);
+}
+.coachFace img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.coachFace.empty { font-size: clamp(34px, 9vw, 46px); color: rgba(160, 200, 230, 0.5); }
+
+.coachKnownName {
+  margin: 0;
+  font-family: "Impact", "Haettenschweiler", "Arial Narrow Bold", "Segoe UI", system-ui, sans-serif;
+  font-style: italic;
+  font-weight: 900;
+  text-transform: uppercase;
+  font-size: clamp(22px, 5.6vw, 32px);
+  letter-spacing: 0.03em;
+  color: #f4feff;
+  text-shadow: 0 0 14px rgba(120, 225, 255, 0.7), 0 8px 22px rgba(0, 0, 0, 0.6);
+  word-break: break-word;
+}
+
+/* the cropper: one round window, dragged by finger or mouse */
+.cropFrame {
+  width: min(320px, 74vw);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  touch-action: none;
+  background: radial-gradient(circle at 50% 38%, rgba(32, 62, 88, 0.6), rgba(3, 10, 17, 0.9) 78%);
+  /* aro limpio por fuera del círculo: nada se pinta por dentro, así la foto se
+     ve entera (antes una sombra interior de 46 px oscurecía los bordes) */
+  box-shadow:
+    0 0 0 3px rgba(255, 255, 255, 0.5),
+    0 20px 44px rgba(0, 0, 0, 0.5);
+}
+#cropCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  touch-action: none;
+  cursor: grab;
+  -webkit-user-drag: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+#cropCanvas:active { cursor: grabbing; }
+
+.cropZoomLabel {
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+.cropZoom {
+  width: 100%;
+  height: 30px;
+  accent-color: #4ce08c;
+  touch-action: pan-x;           /* the slider moves, the page does not */
+}
+
+/* the uploaded picture stays out of the layout without display:none, which some
+   phone browsers ignore when asked to open the picker from a button */
+.srFile {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* the big name box */
+.coachNameInput {
+  width: 100%;
+  padding: clamp(12px, 2.4vh, 18px) 16px;
+  border-radius: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f6fdff;
+  font: inherit;
+  font-weight: 800;
+  font-size: clamp(19px, 4.6vw, 26px);
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
+}
+.coachNameInput::placeholder { color: rgba(190, 220, 240, 0.45); font-weight: 600; text-transform: none; }
+.coachNameInput:focus {
+  outline: 2px solid rgba(90, 220, 255, 0.7);
+  outline-offset: 2px;
+  border-color: rgba(255, 255, 255, 0.42);
+}
+
+/* one line of feedback at the bottom (a photo that would not open, a missing name) */
+.coachNote {
+  position: fixed;
+  left: 50%;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 6;
+  margin: 0;
+  max-width: min(440px, 90vw);
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: rgba(10, 22, 32, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #eaf6ff;
+  font-size: clamp(12px, 2.6vw, 14px);
+  text-align: center;
+  pointer-events: none;
+}
+.coachNote[hidden] { display: none; }
+
+/* -------------------------------------------- la ficha que va con el escudo */
+.coachRow { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.coachReadyCrest { width: clamp(44px, 12vw, 62px); height: auto; display: block; }
+.coachReadyCrest[hidden] { display: none; }
+.coachReadyClub {
+  margin: 0;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #9fe8c4;
+  font-size: clamp(12px, 2.8vw, 15px);
+}
+
+/* ------------------------------------- paso 3: el carrusel de las 8 ligas
+   The flag is drawn in a canvas, so it stays sharp on a phone. Dragging it
+   sideways changes league; a plain tap opens that league's clubs. */
+.coachCard.coachWide { max-width: min(720px, 94vw); }
+.carrusel { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px; width: 100%; }
+.flecha {
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.09);
+  color: #eafcff;
+  font-size: 26px;
+  line-height: 1;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+}
+.flecha:hover { background: rgba(255, 255, 255, 0.16); }
+.flecha:active { transform: scale(0.94); }
+.ligaCard {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 10px 10px 8px;
+  border-radius: 18px;
+  border: 1px solid rgba(90, 220, 255, 0.28);
+  background: radial-gradient(circle at 50% 0%, rgba(58, 176, 255, 0.18), rgba(6, 16, 26, 0.62) 72%);
+  cursor: pointer;
+  touch-action: pan-y;                 /* the sideways drag belongs to the carousel */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.ligaCard:focus-visible { outline: 2px solid rgba(90, 220, 255, 0.75); outline-offset: 3px; }
+#ligaBandera {
+  width: min(280px, 60vw);
+  height: auto;
+  display: block;
+  border-radius: 16px;
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.45));
+}
+.ligaNombre {
+  margin: 0;
+  font-family: Impact, "Arial Black", sans-serif;
+  font-size: clamp(22px, 5vw, 34px);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #eafcff;
+  text-shadow: 0 0 14px rgba(90, 220, 255, 0.5);
+}
+.puntos { display: flex; gap: 7px; justify-content: center; margin-top: 2px; }
+.punto { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, 0.22); }
+.puntoOn { background: #4ce08c; box-shadow: 0 0 10px rgba(76, 224, 140, 0.7); }
+
+/* ----------------------------------- paso 4: los 8 clubes, camiseta y nombre */
+.clubGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; width: 100%; }
+.clubCard {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 7px 5px 8px;
+  border-radius: 15px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #eaf6ff;
+  font-weight: 800;
+  font-size: clamp(10px, 2.3vw, 13px);
+  line-height: 1.15;
+  text-align: center;
+}
+.clubCard:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(90, 220, 255, 0.5); }
+.clubCard:active { transform: translateY(2px); }
+.clubCard.clubElegido { border-color: #4ce08c; box-shadow: 0 0 0 2px rgba(76, 224, 140, 0.4); }
+.clubCamiseta { width: clamp(48px, 11vw, 72px); height: auto; display: block; }
+.clubNombre { display: block; }
+
+/* --------------------------- paso 5: la presentación (despacho y portada)
+   Scene 1 is the office with the scarf on the desk and the camera flashes;
+   scene 2 is the SPORT front page. The newspaper is light on purpose: it is a
+   real page, not another menu. */
+.presentacion { padding: 0; z-index: 30; background: #06101a; }
+.presentacion[hidden] { display: none; }
+
+.firmaEscena {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  background: #0d131b;
+}
+.firmaEscena[hidden] { display: none; }
+/* El anuncio entero (el despacho, la firma, el sello y la foto con la camiseta)
+   se dibuja en este canvas a 60 fotogramas por segundo. No hay ni una imagen:
+   todo son trazos. El tamaño en píxeles lo pone el propio script. */
+#firmaLienzo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  background: #0d131b;
+}
+#firmaLienzo[hidden] { display: none; }
+.despacho { position: relative; width: min(560px, 100%); aspect-ratio: 4 / 3; display: grid; place-items: end center; }
+.ventana {
+  position: absolute;
+  left: 8%;
+  top: 4%;
+  width: 34%;
+  height: 42%;
+  border-radius: 8px;
+  border: 3px solid rgba(12, 26, 38, 0.85);
+  background: linear-gradient(180deg, rgba(140, 205, 255, 0.5), rgba(30, 70, 110, 0.25));
+  box-shadow: 0 0 40px rgba(120, 200, 255, 0.35);
+}
+.mesa {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 44%;
+  border-radius: 10px 10px 0 0;
+  background: linear-gradient(180deg, #6b3d1f, #3a1f0e);
+  box-shadow: inset 0 6px 0 rgba(255, 255, 255, 0.08), 0 -14px 30px rgba(0, 0, 0, 0.5);
+}
+.bufandaMesa {
+  position: absolute;
+  left: 3%;
+  bottom: 58%;
+  width: 44%;
+  height: auto;
+  transform: rotate(-7deg);
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.5));
+}
+.contrato {
+  position: absolute;
+  right: 8%;
+  bottom: 26%;
+  width: 34%;
+  padding: 9px 8px;
+  display: grid;
+  gap: 5px;
+  border-radius: 4px;
+  background: #f4f1e6;
+  transform: rotate(4deg);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.45);
+}
+.contratoTitulo {
+  font-family: Impact, "Arial Black", sans-serif;
+  font-size: clamp(10px, 2.6vw, 14px);
+  letter-spacing: 0.08em;
+  color: #12181d;
+}
+.contratoLinea { height: 2px; background: rgba(18, 24, 29, 0.4); border-radius: 2px; }
+.contratoLinea.corta { width: 55%; }
+.pluma {
+  position: absolute;
+  right: 24%;
+  bottom: 44%;
+  width: clamp(38px, 10vw, 62px);
+  height: 4px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #0c1116, #33475a);
+  transform: rotate(-28deg);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+.firmaCoach { position: absolute; left: 4%; bottom: 30%; width: 38%; display: grid; justify-items: center; gap: 3px; }
+.firmaFace {
+  width: clamp(64px, 18vw, 104px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 3px solid rgba(255, 255, 255, 0.8);
+  background: radial-gradient(circle at 50% 35%, #36506a, #0b1622);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+}
+.firmaFace img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.firmaNombre {
+  margin: 0;
+  font-weight: 900;
+  font-size: clamp(12px, 3vw, 16px);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #eafcff;
+  text-align: center;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+}
+.firmaTexto {
+  margin: 0;
+  color: #cfe6f7;
+  font-size: clamp(11px, 2.6vw, 14px);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.flashes { position: absolute; inset: 0; pointer-events: none; }
+.flash {
+  position: absolute;
+  width: 160px;
+  height: 160px;
+  margin: -80px 0 0 -80px;
+  border-radius: 50%;
+  opacity: 0;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.95), rgba(190, 230, 255, 0.35) 45%, transparent 70%);
+  transform: scale(0.4);
+}
+.flash.flashOn { animation: fogonazo 0.16s ease-out; }
+@keyframes fogonazo {
+  0% { opacity: 0; transform: scale(0.4); }
+  35% { opacity: 1; transform: scale(1.15); }
+  100% { opacity: 0; transform: scale(1.4); }
+}
+.saltar {
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right));
+  top: max(12px, env(safe-area-inset-top));
+  z-index: 4;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(8, 18, 28, 0.62);
+  color: rgba(230, 246, 255, 0.88);
+  font-weight: 700;
+  font-size: 13px;
+}
+.saltar:hover { background: rgba(8, 18, 28, 0.85); }
+
+.portadaEscena {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom));
+  overflow: auto;
+  background:
+    radial-gradient(circle at 50% 32%, rgba(150, 160, 172, 0.34), rgba(4, 8, 12, 0.94) 72%),
+    #080c10;
+  perspective: 1400px;              /* el periódico gira en 3D al entrar */
+}
+.portadaEscena[hidden] { display: none; }
+
+/* la hoja: papel de periódico con textura de fibra, grosor y sombra */
+.periodico {
+  width: min(620px, 96vw);
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  padding: 10px clamp(12px, 3vw, 24px) 16px;
+  border-radius: 4px;
+  color: #12181d;
+  background-color: #f6f3e9;
+  background-image:
+    repeating-linear-gradient(0deg, rgba(120, 106, 84, 0.06) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgba(120, 106, 84, 0.05) 0 1px, transparent 1px 4px),
+    radial-gradient(circle at 16% 10%, rgba(186, 166, 124, 0.18), transparent 46%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(224, 218, 199, 0.6));
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.7),
+    0 26px 60px rgba(0, 0, 0, 0.62),
+    0 0 0 1px rgba(60, 50, 34, 0.22);
+  transform-origin: 50% 46%;
+  backface-visibility: hidden;
+}
+/* entra girando y creciendo hasta quedar de frente */
+@keyframes entraPeriodico {
+  0%   { opacity: 0; transform: rotate(-15deg) rotateY(76deg) scale(0.4); }
+  55%  { opacity: 1; transform: rotate(4deg) rotateY(-18deg) scale(1.06); }
+  78%  { transform: rotate(-1.5deg) rotateY(6deg) scale(0.99); }
+  100% { opacity: 1; transform: rotate(0deg) rotateY(0deg) scale(1); }
+}
+.periodico.entra { animation: entraPeriodico 1.15s cubic-bezier(0.2, 0.9, 0.2, 1) both; }
+
+/* el cintillo rojo de última hora, arriba del todo */
+.cintillo {
+  width: 100%;
+  margin: 0;
+  padding: 4px 8px;
+  text-align: center;
+  font-weight: 900;
+  font-size: clamp(10px, 2.5vw, 13px);
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: #ffffff;
+  background: linear-gradient(180deg, #a8000f 0%, #7a000b 100%);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+/* la cabecera: rojo intenso y SPORT en letras blancas */
+.cabecera {
+  display: grid;
+  justify-items: stretch;
+  gap: 0;
+  width: 100%;
+  background: linear-gradient(180deg, #cc1122 0%, #a8000f 62%, #83000a 100%);
+  border-top: 3px solid #12181d;
+  border-bottom: 3px solid #12181d;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+}
+.masthead {
+  margin: 0;
+  padding: 2px 0 0;
+  text-align: center;
+  font-family: Impact, "Arial Black", Haettenschweiler, sans-serif;
+  font-size: clamp(56px, 17vw, 126px);
+  line-height: 0.86;
+  letter-spacing: 0.06em;
+  color: #ffffff;
+  text-shadow: 0 3px 0 rgba(72, 0, 7, 0.55), 0 0 26px rgba(255, 255, 255, 0.22);
+}
+.periodicoFecha {
+  margin: 0;
+  padding: 3px 8px 4px;
+  text-align: center;
+  font-size: clamp(9px, 2.2vw, 11px);
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.92);
+  border-top: 1px solid rgba(255, 255, 255, 0.38);
+}
+.titular {
+  margin: 2px 0 0;
+  text-align: center;
+  font-family: Impact, "Arial Black", sans-serif;
+  font-size: clamp(22px, 6.4vw, 42px);
+  line-height: 0.98;
+  letter-spacing: 0.005em;
+  text-transform: uppercase;
+  color: #10151a;
+  text-wrap: balance;
+}
+/* la foto, enmarcada como en el periódico de verdad */
+.portadaFoto {
+  position: relative;
+  width: min(420px, 84vw);
+  margin-top: 4px;
+  padding: 7px 7px 9px;
+  background: #fdfcf8;
+  border: 1px solid rgba(60, 50, 34, 0.3);
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.32),
+    0 0 0 4px rgba(255, 255, 255, 0.72);
+}
+#portadaFoto { width: 100%; height: auto; display: block; background: #e8e6dd; }
+.portadaEscudo {
+  position: absolute;
+  right: -6px;
+  bottom: 8px;
+  width: clamp(46px, 13vw, 70px);
+  height: auto;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.4));
+}
+.pie {
+  margin: 4px 0 7px;
+  text-align: center;
+  font-size: clamp(10px, 2.6vw, 13px);
+  font-style: italic;
+  color: #3d4650;
+}
+.portadaContinuar {
+  width: min(430px, 94vw);
+  font-size: clamp(13px, 3.4vw, 16px);
+  letter-spacing: 0.04em;
+}
+
+/* a narrow phone: two clubs per row and smaller arrows */
+@media (max-width: 520px) {
+  .clubGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .flecha { width: 38px; height: 38px; font-size: 22px; }
+  .portadaFoto { width: min(340px, 88vw); }
+}
+
+/* a short phone in landscape: the card scrolls, it just gets tighter */
+@media (max-height: 520px) {
+  .coachCard { gap: 6px; padding: 12px 14px; margin-top: 30px; }
+  .coachFace { width: 86px; }
+  .cropFrame { width: min(210px, 46vh); }
+}
+
+@media (max-width: 520px) {
+  .teams { grid-template-columns: 1fr; }
+  .vs { padding: 0; text-align: center; }
+  .swatches { grid-template-columns: repeat(5, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card { animation: none; }
+  .periodico.entra { animation: none; }
+}
+
+/* ===========================================================================
+   LA TEMPORADA
+   Siete pantallas dentro de una sola: el panel del míster, el próximo partido,
+   la clasificación de las ocho ligas, la plantilla, el calendario, los
+   resultados de la jornada y los campeones. Reutiliza .carrusel, .flecha,
+   .bigBtn, .ghost, .primary y .coachFace de las pantallas anteriores.
+   =========================================================================== */
+
+#temporada { padding: 12px 12px 24px; }
+
+#temporada .tempBack {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 40;
+}
+
+.tempCard {
+  width: min(560px, 94vw);
+  max-height: calc(100vh - 28px);
+  overflow-y: auto;
+  padding: 18px 18px 20px;
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(10, 18, 32, 0.93), rgba(6, 11, 21, 0.97));
+  border: 1px solid rgba(120, 200, 255, 0.26);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  text-align: center;
+  color: #eaf2ff;
+}
+
+.tempCard[hidden] { display: none; }
+
+.tempCard.tempWide { width: min(680px, 96vw); }
+
+.tempCard .tiny {
+  margin: 0 0 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: #7fe3b0;
+  font-size: 0.72rem;
+}
+
+.tempCard h2 { margin: 6px 0 8px; font-size: 1.32rem; }
+
+.tempCard .tag {
+  color: #a9bdd6;
+  font-size: 0.86rem;
+  line-height: 1.35;
+  margin: 8px 0 12px;
+}
+
+/* --- el panel de la temporada --- */
+.tempHead {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 6px 0 4px;
+}
+
+.tempHead .coachFace { width: 78px; }
+
+.tempCrest { width: 74px; height: 87px; }
+.tempShirt { width: 84px; height: 84px; }
+
+.tempName {
+  margin: 6px 0 2px;
+  font-size: 1.45rem;
+  letter-spacing: 0.02em;
+  word-break: break-word;
+}
+
+.tempClub {
+  margin: 0;
+  color: #8fd0ff;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-size: 0.84rem;
+}
+
+.tempJornada {
+  margin: 10px 0 4px;
+  font-size: 1.05rem;
+  font-weight: 900;
+  color: #ffd166;
+  letter-spacing: 0.05em;
+}
+
+.tempBtns { display: grid; gap: 10px; margin-top: 14px; }
+
+.tempBtns .bigBtn {
+  padding: 14px 16px;
+  border-radius: 14px;
+  font-size: 0.98rem;
+  letter-spacing: 0.06em;
+  color: #05121f;
+}
+
+.bigBtn.amber {
+  background: linear-gradient(180deg, #ffd166, #e0a21b);
+  color: #251a00;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 14px 30px rgba(220, 160, 20, 0.4);
+}
+
+/* --- el próximo partido --- */
+.tempVS {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 4px 0 2px;
+}
+
+.tempSide {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.tempMiniCrest { width: 56px; height: 66px; }
+.tempMiniShirt { width: 68px; height: 68px; }
+
+.tempSideName {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  font-weight: 800;
+  line-height: 1.15;
+  color: #eaf2ff;
+  overflow-wrap: anywhere;
+}
+
+.tempVSword {
+  font-size: 0.95rem;
+  font-weight: 900;
+  color: #ff7b7b;
+  letter-spacing: 0.08em;
+}
+
+/* --- la liga elegida (clasificación y resultados) --- */
+.clasLigaInfo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.clasBandera { width: 66px; height: auto; }
+
+.clasLigaNombre {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #cfe6ff;
+}
+
+/* --- la tabla: filas blancas, la tuya en rojo intenso --- */
+.clasTabla {
+  margin: 4px 0 14px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.clasFila {
+  display: grid;
+  grid-template-columns: 22px minmax(66px, 1fr) repeat(8, 1.6rem);
+  align-items: center;
+  gap: 1px;
+  padding: 6px 6px;
+  font-size: 0.74rem;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+  border-top: 1px solid rgba(0, 0, 0, 0.18);
+}
+
+.clasFila > span { text-align: center; font-variant-numeric: tabular-nums; }
+
+.clasFila .clasNombre {
+  text-align: left;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clasFila.clasCabecera {
+  background: rgba(6, 14, 26, 0.92);
+  color: #9fc4e6;
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  border-top: none;
+}
+
+.clasFila.clasYo {
+  background: #d5122b;
+  color: #ffffff;
+  font-weight: 900;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+/* --- la plantilla --- */
+.tempFormacion {
+  margin: 0 0 8px;
+  font-size: 1.1rem;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #7fe3b0;
+}
+
+.plantCampoWrap { display: flex; justify-content: center; margin-bottom: 10px; }
+
+.plantPitch {
+  width: 100%;
+  max-width: 520px;
+  height: auto;
+  border-radius: 12px;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+.plantFormas {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.plantFormas .ghost {
+  flex: 1 1 30%;
+  padding: 8px 6px;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  border-radius: 10px;
+}
+
+.plantFormas .ghost.plantFormaOn {
+  background: #1d3b2b;
+  border-color: #39d98a;
+  color: #b6ffd8;
+}
+
+.plantBanquillo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  margin: 2px 0 14px;
+}
+
+.plantSuplente {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(120, 200, 255, 0.3);
+  background: rgba(12, 24, 40, 0.9);
+  color: #dff0ff;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.plantSuplente .plantDorsal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 50%;
+  background: #4aa3ff;
+  color: #06121f;
+  font-weight: 900;
+  font-size: 0.72rem;
+}
+
+.plantFuera { opacity: 0.4; }
+
+/* --- el calendario --- */
+.calLista { display: grid; gap: 8px; margin-bottom: 14px; text-align: left; }
+
+.calJornada {
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  padding: 8px 10px;
+}
+
+.calJornadaTitulo {
+  margin: 0 0 6px;
+  font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #8fd0ff;
+}
+
+.calPartido {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: #e6f0ff;
+  padding: 2px 0;
+  min-width: 0;
+}
+
+.calPartido span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.calMarcador {
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #ffd166;
+  white-space: nowrap;
+}
+
+.calMarcador.calPendiente { color: #7f93a8; font-weight: 700; }
+
+.calPartido.calMio { color: #7fe3b0; font-weight: 800; }
+
+/* --- resultados de la jornada --- */
+.resLista { display: grid; gap: 6px; margin-bottom: 16px; }
+
+.resFila {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 0.82rem;
+  min-width: 0;
+}
+
+.resFila span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.resFila .resGoles {
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: #ffd166;
+}
+
+.resFila.resMio {
+  background: #d5122b;
+  border-color: rgba(255, 255, 255, 0.35);
+  font-weight: 900;
+}
+
+.resFila.resMio .resGoles { color: #ffffff; }
+
+/* --- campeones --- */
+.campLista {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  margin: 4px 0 16px;
+}
+
+.campFila {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 209, 102, 0.1);
+  border: 1px solid rgba(255, 209, 102, 0.4);
+  text-align: left;
+  min-width: 0;
+}
+
+.campCopa { font-size: 1.25rem; line-height: 1; }
+
+.campBandera {
+  width: 34px;
+  height: auto;
+  border-radius: 4px;
+  flex: 0 0 auto;
+}
+
+.campNombre {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 900;
+  color: #ffe9b0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.campLiga {
+  margin: 0;
+  font-size: 0.64rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9fc4e6;
+}
+
+.campChampions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 6px;
+  margin: 4px 0 16px;
+  text-align: left;
+}
+
+.campClasificado {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(74, 163, 255, 0.12);
+  border: 1px solid rgba(74, 163, 255, 0.35);
+  font-size: 0.74rem;
+  color: #dff0ff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.campClasificado b { color: #8fd0ff; }
+
+/* --- pantallas cortas (móvil en horizontal) --- */
+@media (max-height: 560px) {
+  .tempCard { max-height: calc(100vh - 16px); padding: 12px 14px 16px; }
+  .tempHead { gap: 8px; }
+  .tempHead .coachFace { width: 56px; }
+  .tempCrest { width: 54px; height: 64px; }
+  .tempShirt { width: 62px; height: 62px; }
+  .tempName { font-size: 1.1rem; }
+  .tempBtns { gap: 7px; }
+  .tempBtns .bigBtn { padding: 10px 12px; font-size: 0.86rem; }
+  .plantPitch { max-width: 380px; }
+}
+
+@media (max-width: 380px) {
+  .clasFila {
+    grid-template-columns: 18px minmax(56px, 1fr) repeat(8, 1.32rem);
+    font-size: 0.66rem;
+    padding: 5px 4px;
+  }
+  .clasFila.clasCabecera { font-size: 0.56rem; }
+}
+
+/* ================================================== GOLEADORES Y CHAMPIONS
+   La quinta tarjeta de la temporada (máximos goleadores) y todas las
+   pantallas de la Champions: el sorteo, el cuadro, los resultados de ronda,
+   la tanda de penaltis, el eliminado y el campeón. */
+
+.bigBtn.silver {
+  background: linear-gradient(180deg, #e8eef6, #b9c6d6);
+  color: #10151f;
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+/* --- goleadores --- */
+.golTabs {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0 10px;
+}
+
+.golTab {
+  flex: 1 1 0;
+  padding: 9px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(12, 20, 32, 0.75);
+  color: #cfe2f5;
+  font: inherit;
+  font-size: 0.74rem;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.golTab.golTabOn {
+  background: linear-gradient(180deg, #ffd166, #f0a500);
+  border-color: #ffe6a8;
+  color: #16110a;
+  font-weight: 700;
+}
+
+.golLista {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 14px;
+  text-align: left;
+}
+
+.golFila {
+  display: grid;
+  grid-template-columns: 24px 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.golFila.golMio {
+  background: rgba(220, 38, 38, 0.3);
+  border-color: rgba(255, 120, 120, 0.55);
+}
+
+.golPos {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #8fd0ff;
+  text-align: center;
+}
+
+.golCrest {
+  width: 30px;
+  height: 34px;
+}
+
+.golNombre {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.golNombre b {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #f2f7ff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.golNombre span {
+  font-size: 0.62rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #9fc4e6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.golGoles {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #ffd166;
+  min-width: 26px;
+  text-align: right;
+}
+
+.golVacio {
+  padding: 14px 10px;
+  border-radius: 10px;
+  border: 1px dashed rgba(255, 255, 255, 0.18);
+  color: #9fc4e6;
+  font-size: 0.78rem;
+}
+
+/* --- el sorteo y el cuadro --- */
+.sorteoLista,
+.cuadroLista,
+.rondaLista {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0 14px;
+  text-align: left;
+}
+
+.sorteoFila {
+  animation: apareceCruce 260ms ease-out both;
+}
+
+@keyframes apareceCruce {
+  from { opacity: 0; transform: translateY(-8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+.cruce {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.cruce.cruceMio {
+  background: rgba(220, 38, 38, 0.26);
+  border-color: rgba(255, 120, 120, 0.5);
+}
+
+.cruceCrest {
+  width: 32px;
+  height: 38px;
+}
+
+.cruceNombre {
+  font-size: 0.76rem;
+  color: #dbe8f7;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cruceNombre.cruceGana {
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.cruceNombre.cruceDer {
+  text-align: right;
+}
+
+.cruceMarca {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #ffd166;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.cruceMarca.crucePend {
+  color: #7f97b0;
+  font-weight: 400;
+}
+
+.cuadroRonda {
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  padding-top: 8px;
+}
+
+.cuadroRonda h3 {
+  margin: 0 0 6px;
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #8fd0ff;
+}
+
+.cuadroVacia {
+  padding: 8px 10px;
+  font-size: 0.72rem;
+  color: #7f97b0;
+}
+
+.rondaFila {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.rondaFila.rondaMia {
+  background: rgba(220, 38, 38, 0.26);
+}
+
+.rondaEquipo {
+  font-size: 0.76rem;
+  color: #dbe8f7;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rondaEquipo.rondaDer {
+  text-align: right;
+}
+
+/* --- la tanda de penaltis --- */
+.penaltiMarcador {
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #ffd166;
+  margin: 6px 0 2px;
+}
+
+.penaltiTexto {
+  font-size: 0.95rem;
+  color: #e7f1fb;
+  margin: 0 0 10px;
+  min-height: 1.4em;
+}
+
+.penaltiHistorial {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+  min-height: 22px;
+  font-size: 0.9rem;
+}
+
+.penaltiHistorial b { color: #6ee7a8; }
+.penaltiHistorial i { color: #ff8080; font-style: normal; }
+
+.penaltiBotones {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.penaltiBtn {
+  padding: 18px 8px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: linear-gradient(180deg, rgba(30, 48, 72, 0.95), rgba(14, 22, 34, 0.95));
+  color: #eaf4ff;
+  font: inherit;
+  font-size: 0.82rem;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.penaltiBtn:disabled { opacity: 0.45; cursor: default; }
+
+/* --- eliminado: los clubes que siguen vivos --- */
+.elimEquipos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin: 6px 0 16px;
+  text-align: left;
+}
+
+.elimEquipo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #eaf4ff;
+  font: inherit;
+  font-size: 0.74rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.elimEquipo canvas { width: 26px; height: 30px; flex: 0 0 auto; }
+
+.campTrofeo {
+  font-size: 3.2rem;
+  line-height: 1;
+  margin: 4px 0 0;
+}
+
+@media (max-height: 560px) {
+  .penaltiBtn { padding: 12px 6px; font-size: 0.74rem; }
+  .campTrofeo { font-size: 2.2rem; }
+  .golFila { padding: 5px 8px; }
+}
+
+/* ------- los trofeos y la fiesta del campeón (Canvas 2D, src/trofeos.js) ---- */
+/* El trofeo de cada liga va dentro de su fila del palmarés: el canvas manda. */
+.campCopa canvas {
+  display: block;
+  width: 54px;
+  height: 74px;
+}
+
+/* La fiesta de la Champions: jugadores y míster con la Orejona y confeti. */
+.campFiesta {
+  display: block;
+  width: 100%;
+  max-width: 460px;
+  height: auto;
+  margin: 2px auto 10px;
+  border-radius: 18px;
+  background: radial-gradient(circle at 50% 28%, #14304a, #050b15 72%);
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+@media (max-height: 560px) {
+  .campFiesta { max-width: 300px; }
+  .campCopa canvas { width: 40px; height: 55px; }
+}
+
+/* ---------------- el Potencial Total: temporada, próximo partido y plantilla
+   La suma de la media de los siete titulares (de 350 a 700). Se lee de un
+   vistazo al lado del nombre o del escudo, y siempre en verde para que
+   destaque sobre la foto de fondo. */
+.tempPotencial {
+  margin: 2px 0 0;
+  font-weight: 800;
+  font-size: clamp(11px, 2.6vw, 14px);
+  letter-spacing: 0.04em;
+  color: #7fe3b0;
+}
+.tempSidePot {
+  margin: 1px 0 0;
+  font-weight: 700;
+  font-size: clamp(10px, 2.3vw, 12px);
+  letter-spacing: 0.03em;
+  color: #7fe3b0;
+}
+.plantPotencial {
+  margin: 2px 0 6px;
+  font-weight: 800;
+  font-size: clamp(11px, 2.6vw, 14px);
+  letter-spacing: 0.03em;
+  color: #7fe3b0;
+}
+
+/* ------------------- FICHAJES: las 8 ligas, sus clubes y sus plantillas
+   Reutiliza la tarjeta del club (.clubCard) del paso 5 del entrenador; aquí
+   solo se añade el Potencial debajo del nombre y la lista de los siete. */
+.fichClubes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+  margin: 10px 0 6px;
+}
+.fichPot {
+  display: block;
+  margin-top: 2px;
+  font-size: clamp(9px, 2vw, 11px);
+  letter-spacing: 0.04em;
+  color: #7fe3b0;
+}
+.fichPlantilla {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  margin: 4px 0 12px;
+}
+.fichCabeza {
+  margin: 0 0 4px;
+  font-weight: 800;
+  color: #9fe8ff;
+  letter-spacing: 0.03em;
+}
+.fichJugador {
+  display: grid;
+  grid-template-columns: 46px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  font-size: clamp(11px, 2.5vw, 14px);
+}
+.fichRol {
+  font-weight: 800;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: #ffd23f;
+}
+.fichNombre { text-align: left; color: #f2f8ff; }
+.fichNivel { font-weight: 900; color: #7fe3b0; }
+
+@media (max-width: 420px) {
+  .fichClubes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ------------------- RESERVAS, PRESUPUESTOS Y CANTERANOS
+   La ficha de un club separa a los SIETE TITULARES (los únicos que suman para
+   el Potencial Total) de los suplentes, y deja pulsar cualquiera de los dos
+   lados para intercambiarlos. El presupuesto va en su propia línea, con su
+   moneda, y la tarjeta del canterano se abre por encima de todo, porque vale
+   igual para FICHAJES que para la Plantilla de la temporada. */
+
+/* el presupuesto, siempre debajo del nombre y del Potencial */
+.fichPresupuesto,
+.fichPasta {
+  font-weight: 900;
+  color: #ffd23f;
+  letter-spacing: 0.02em;
+}
+
+.plantPresupuesto {
+  margin: 0 0 8px;
+  text-align: center;
+  font-weight: 900;
+  color: #ffd23f;
+}
+
+/* los rótulos TITULARES y SUPLENTES */
+.fichSeparacion,
+.plantSubtitulo {
+  margin: 10px 0 4px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #8fb6c9;
+}
+.plantSubtitulo { text-align: center; }
+
+/* cada línea de jugador se puede pulsar para cambiarla */
+.fichJugador.fichBoton {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .16s, background .16s, transform .12s;
+}
+.fichJugador.fichBoton:hover,
+.fichJugador.fichBoton:focus-visible {
+  border-color: rgba(255, 210, 63, 0.55);
+  background: rgba(255, 210, 63, 0.10);
+  outline: none;
+}
+.fichJugador.fichBoton:active { transform: scale(0.99); }
+.fichJugador.fichTitular { border-color: rgba(57, 217, 138, 0.40); background: rgba(57, 217, 138, 0.07); }
+.fichJugador.fichCanterano { border-color: rgba(159, 232, 255, 0.48); background: rgba(159, 232, 255, 0.09); }
+.fichJugador.fichElegido {
+  border-color: #ffd23f;
+  box-shadow: inset 0 0 0 1px #ffd23f;
+}
+/* el lápiz ocupa la cuarta columna (canteranos, fichajes y joyas) */
+.fichJugador.fichBoton { grid-template-columns: 46px minmax(0, 1fr) auto auto; align-items: center; }
+.fichLapiz {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: #9fe8ff;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.fichLapiz:hover { color: #ffd23f; }
+
+/* GENERAR CANTERANO */
+.fichCanteraBtn {
+  width: 100%;
+  margin: 10px 0 4px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 210, 63, 0.55);
+  background: rgba(255, 210, 63, 0.12);
+  color: #ffe58a;
+  font: inherit;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.fichCanteraBtn:hover:enabled { background: rgba(255, 210, 63, 0.22); }
+.fichCanteraBtn:disabled {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: #9bb0bd;
+  cursor: not-allowed;
+}
+.fichCanteraNota {
+  display: block;
+  margin: 0 0 8px;
+  font-size: 10px;
+  line-height: 1.4;
+  color: #9bb0bd;
+}
+
+/* la tarjeta del canterano, por encima de todas las pantallas */
+.cantera {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
+  background: rgba(3, 8, 14, 0.78);
+}
+.cantera[hidden] { display: none !important; }
+.canteraTarjeta {
+  width: min(420px, 100%);
+  max-height: 92vh;
+  overflow: auto;
+  padding: clamp(16px, 4vw, 26px);
+  border-radius: 20px;
+  border: 1px solid rgba(255, 210, 63, 0.45);
+  background: var(--panel);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(255, 210, 63, 0.12);
+  text-align: center;
+  animation: canteraEntra .34s ease-out;
+}
+@keyframes canteraEntra {
+  from { transform: translateY(16px) scale(0.96); opacity: 0; }
+  to { transform: translateY(0) scale(1); opacity: 1; }
+}
+.canteraKicker {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.22em;
+  color: #ffd23f;
+}
+.canteraTarjeta h3 {
+  margin: 4px 0 6px;
+  font-size: clamp(20px, 5vw, 26px);
+  color: #fff7d6;
+}
+.canteraClub { margin: 0 0 8px; font-size: 12px; color: #9bb0bd; }
+.canteraSorteo {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px dashed rgba(159, 232, 255, 0.45);
+  background: rgba(159, 232, 255, 0.08);
+  font-size: clamp(13px, 3vw, 16px);
+  font-weight: 900;
+  color: #bff0ff;
+}
+/* un 90 o un 100 brillan: es el premio gordo del sorteo */
+.canteraSorteo.canteraCrack {
+  border-color: #ffd23f;
+  background: rgba(255, 210, 63, 0.14);
+  color: #ffe58a;
+  animation: canteraBrilla 1.1s ease-in-out infinite alternate;
+}
+@keyframes canteraBrilla {
+  from { box-shadow: 0 0 0 rgba(255, 210, 63, 0); }
+  to { box-shadow: 0 0 18px rgba(255, 210, 63, 0.55); }
+}
+.canteraLabel {
+  display: block;
+  margin: 0 0 6px;
+  text-align: left;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: #9bb0bd;
+}
+.canteraNombre {
+  width: 100%;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f2f8ff;
+  font: inherit;
+  font-weight: 700;
+}
+.canteraNombre:focus {
+  outline: none;
+  border-color: #ffd23f;
+  background: rgba(255, 255, 255, 0.10);
+}
+.canteraBotones { margin: 12px 0 6px; }
+.canteraBotones .primary { width: 100%; }
+.canteraTarjeta .tag { margin: 0; font-size: 11px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .canteraTarjeta,
+  .canteraSorteo.canteraCrack { animation: none; }
+  .fichJugador.fichBoton { transition: none; }
+}
+
+/* ============================================ EL MERCADO Y LAS 4 JOYAS */
+/* El escaparate de extranjeros, arriba del todo en FICHAJES. */
+.joyas {
+  margin: 14px 0 8px;
+  padding: 12px 12px 10px;
+  border-radius: 16px;
+  border: 1px solid rgba(123, 255, 196, 0.28);
+  background: linear-gradient(180deg, rgba(10, 32, 24, 0.85), rgba(5, 16, 12, 0.9));
+}
+.joyasCab { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.joyasKicker {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  font-weight: 800;
+  color: #7bffc4;
+}
+.joyasRenovar {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(123, 255, 196, 0.5);
+  background: transparent;
+  color: #b8ffe0;
+  font: inherit; font-size: 11px; letter-spacing: 0.06em;
+  cursor: pointer;
+}
+.joyasRenovar:hover, .joyasRenovar:focus-visible { background: rgba(123, 255, 196, 0.14); }
+.fichJoyas {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.joyaCard {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 9px 9px 8px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+}
+.joyaCard.joyaCrack {
+  border-color: rgba(255, 215, 110, 0.65);
+  box-shadow: inset 0 0 14px rgba(255, 196, 60, 0.22);
+}
+.joyaRol { margin: 0; font-size: 10px; letter-spacing: 0.1em; color: #9fe6c4; }
+.joyaNombre {
+  padding: 0; border: 0; background: transparent;
+  color: #fff; font: inherit; font-weight: 700; text-align: left;
+  cursor: pointer;
+}
+.joyaNombre:hover, .joyaNombre:focus-visible { color: #7bffc4; }
+.joyaNivel { margin: 0; font-size: 11px; color: #ffe08a; }
+.joyaFichar {
+  margin-top: auto;
+  padding: 7px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(123, 255, 196, 0.55);
+  background: rgba(123, 255, 196, 0.16);
+  color: #eafff5;
+  font: inherit; font-size: 11px; font-weight: 700; letter-spacing: 0.05em;
+  cursor: pointer;
+}
+.joyaFichar:hover, .joyaFichar:focus-visible { background: rgba(123, 255, 196, 0.3); }
+.joyasNota { margin: 8px 0 0; font-size: 10px; }
+@media (max-width: 620px) { .fichJoyas { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* La letra pequeña de cada ficha y los dos botones de cada futbolista. */
+.fichRegla, .fichMercadoAviso { margin: 6px 0 0; font-size: 11px; line-height: 1.35; }
+.fichRegla { color: #b8c6d8; }
+.fichMercadoAviso { color: #ffe08a; }
+.fichAcciones {
+  grid-column: 1 / -1;
+  display: flex; flex-wrap: wrap; gap: 6px;
+  margin-top: 5px;
+}
+.fichAccion {
+  padding: 5px 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.06);
+  color: #eef6ff;
+  font: inherit; font-size: 10px; font-weight: 700; letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.fichFichar { border-color: rgba(123, 255, 196, 0.5); color: #c9ffe9; }
+.fichFichar:hover, .fichFichar:focus-visible { background: rgba(123, 255, 196, 0.18); }
+.fichDespedir {
+  border-color: rgba(255, 110, 110, 0.6);
+  color: #ffd3d3;
+  background: rgba(255, 80, 80, 0.12);
+}
+.fichDespedir:hover, .fichDespedir:focus-visible { background: rgba(255, 80, 80, 0.24); }
+.fichAccion:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* El cuadro del mercado: elegir club o confirmar el despido. */
+.mercado {
+  position: fixed; inset: 0; z-index: 72;
+  display: flex; align-items: center; justify-content: center;
+  padding: 14px;
+  background: rgba(2, 6, 12, 0.78);
+}
+.mercado[hidden] { display: none !important; }
+.mercadoTarjeta {
+  width: min(520px, 100%);
+  max-height: 82vh;
+  overflow: auto;
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px solid rgba(140, 200, 255, 0.35);
+  background: linear-gradient(180deg, #0d1a2b, #060d17);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+  animation: canteraEntra 0.22s ease-out;
+}
+.mercadoTarjeta h3 { margin: 4px 0 6px; font-size: 17px; }
+.mercadoTexto { margin: 0 0 10px; font-size: 12px; color: #cfe0f2; }
+.mercadoLista {
+  display: flex; flex-direction: column; gap: 6px;
+  margin: 0 0 12px;
+  max-height: 46vh; overflow: auto;
+  position: relative; z-index: 1;
+  pointer-events: auto;
+}
+.mercadoClub {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.05);
+  color: #eaf4ff;
+  font: inherit; font-size: 12px; text-align: left;
+  cursor: pointer;
+  /* Que nada pueda tapar el botón del club que paga: se toca y ficha. */
+  position: relative; z-index: 2;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+.mercadoClub:hover, .mercadoClub:focus-visible {
+  background: rgba(123, 255, 196, 0.16);
+  border-color: rgba(123, 255, 196, 0.5);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mercadoTarjeta { animation: none; }
+}
+
+/* Los premios económicos de fin de temporada, en la tarjeta del campeón. */
+.premios {
+  margin: 14px 0 12px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 215, 110, 0.4);
+  background: linear-gradient(180deg, rgba(44, 34, 8, 0.85), rgba(20, 15, 4, 0.9));
+}
+.premiosKicker {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  font-weight: 800;
+  color: #ffd76e;
+}
+.premios h3 { margin: 4px 0 6px; font-size: 16px; }
+.premiosTotal { margin: 0 0 8px; font-size: 12px; color: #ffe9b0; }
+.premiosLista {
+  display: flex; flex-direction: column; gap: 5px;
+  max-height: 40vh; overflow: auto;
+}
+.premioFila {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+}
+.premioClub { margin: 0; font-size: 12px; font-weight: 700; color: #fff; }
+.premioImporte { margin: 0; font-size: 12px; font-weight: 800; color: #7bffc4; text-align: right; }
+.premioDetalle {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.35;
+  color: #cbd8e6;
+}
+.premiosNota { margin-top: 8px; font-size: 10px; line-height: 1.4; }
+
+/* --- el año de carrera (Año 3/8) y las retiradas --- */
+/* En FICHAJES el año va pegado al nombre, en pequeño; en el Año 8 se pone rojo
+   para avisar de que esa es la última temporada del futbolista. */
+.fichAno {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(120, 200, 255, 0.16);
+  color: #9fd0f5;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.fichAnoFinal { background: rgba(255, 80, 80, 0.22); color: #ff8080; }
+.fichNombreFinal { color: #ff8080; }
+.fichFilaFinal { box-shadow: inset 3px 0 0 rgba(255, 90, 90, 0.85); }
+
+/* En la Plantilla / Alineación, el año va tras el nombre del suplente. */
+.plantAno { color: #9fd0f5; font-size: 0.66rem; font-weight: 800; white-space: nowrap; }
+.plantAnoFinal { color: #ff8080; }
+
+/* La lista de retirados, al lado de los premios. */
+.retirados {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 120, 120, 0.28);
+  background: rgba(30, 12, 16, 0.72);
+  text-align: left;
+}
+.retiradosKicker { margin: 0; font-size: 10px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: #ff9b9b; }
+.retirados h3 { margin: 2px 0 6px; font-size: 15px; color: #fff; }
+.retiradosTotal { margin: 0 0 8px; font-size: 12px; font-weight: 700; color: #ffd9d9; }
+.retiradosLista {
+  display: grid;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.retiradoFila {
+  padding: 6px 9px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 120, 120, 0.18);
+  background: rgba(40, 16, 20, 0.7);
+}
+.retiradoPropio { border-color: rgba(255, 210, 63, 0.55); background: rgba(46, 34, 8, 0.75); }
+.retiradoNombre { margin: 0; font-size: 12px; font-weight: 800; color: #ff8080; }
+.retiradoPropio .retiradoNombre { color: #ffd23f; }
+.retiradoDetalle { margin: 0; font-size: 10px; line-height: 1.35; color: #e6cfcf; }
+.retiradosNota { margin-top: 8px; font-size: 10px; line-height: 1.4; }
+
+/* ---------------------------------------------------------------------------
+   LA GALA: el Balón de Oro y la Bota de Oro.
+   Todo se apoya en un canvas de fondo (focos que giran y confeti) que ocupa la
+   tarjeta entera; el contenido va encima, en su propia capa.
+   --------------------------------------------------------------------------- */
+.tempCard.gala {
+  position: relative;
+  overflow-y: auto;
+  padding: 0;
+  background: #0b0803;
+  border: 1px solid rgba(255, 208, 96, 0.28);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), inset 0 0 90px rgba(255, 190, 60, 0.10);
+  transform: translateZ(0);          /* capa propia: la animación va suave */
+}
+.galaFondo {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  opacity: 0.95;
+  transform: translateZ(0);
+}
+.galaInterior {
+  position: relative;
+  z-index: 1;
+  padding: 16px 16px 20px;
+  text-align: center;
+}
+.galaKicker {
+  margin: 0 0 2px;
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: rgba(255, 226, 150, 0.78);
+}
+.galaTitulo {
+  margin: 0 0 4px;
+  font-size: clamp(26px, 8vw, 44px);
+  line-height: 1;
+  letter-spacing: 0.06em;
+  background: linear-gradient(180deg, #fffbe6 0%, #ffdf7d 36%, #d9a419 66%, #fff3c2 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 2px 10px rgba(255, 190, 60, 0.55));
+  text-shadow: 0 0 26px rgba(255, 200, 90, 0.35);
+}
+.galaBalon {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  height: auto;
+  margin: 0 auto 2px;
+}
+.galaNombre {
+  margin: 0;
+  font-size: clamp(19px, 5.6vw, 27px);
+  font-weight: 900;
+  letter-spacing: 0.01em;
+  color: #fff8dc;
+  text-shadow: 0 0 18px rgba(255, 200, 80, 0.75), 0 2px 6px rgba(0, 0, 0, 0.8);
+}
+.galaClub {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 8px auto 12px;
+  padding: 8px 10px;
+  max-width: 420px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 208, 96, 0.28);
+  background: rgba(20, 14, 4, 0.62);
+}
+.galaCrest {
+  display: block;
+  width: 42px;
+  height: auto;
+  flex: 0 0 auto;
+}
+.galaCrest.chico { width: 30px; }
+.galaShirt {
+  display: block;
+  width: 44px;
+  height: auto;
+  flex: 0 0 auto;
+}
+.galaDatos {
+  flex: 1 1 auto;
+  text-align: left;
+  min-width: 0;
+}
+.galaClubNombre {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  color: #ffe9a8;
+}
+.galaGoles {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+}
+.galaNota {
+  margin: 2px 0 0;
+  font-size: 10px;
+  line-height: 1.35;
+  color: rgba(255, 240, 210, 0.72);
+}
+
+/* El recuadro pequeño de la Bota de Oro */
+.botaCaja {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 auto;
+  padding: 8px 12px 10px;
+  max-width: 440px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 208, 96, 0.22);
+  background: linear-gradient(180deg, rgba(32, 22, 6, 0.72), rgba(10, 8, 3, 0.78));
+  text-align: left;
+}
+.galaBota {
+  display: block;
+  width: 96px;
+  height: auto;
+  flex: 0 0 auto;
+}
+.botaDatos { flex: 1 1 auto; min-width: 0; }
+.botaKicker {
+  margin: 0;
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(255, 226, 150, 0.6);
+}
+.botaTitulo {
+  margin: 1px 0 2px;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  color: #ffdd80;
+  text-shadow: 0 0 12px rgba(255, 190, 60, 0.4);
+}
+.botaNombre {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: #fff8dc;
+}
+.botaClub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+.botaGoles {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffe9a8;
+}
+.botaNota {
+  margin: 3px 0 0;
+  font-size: 9.5px;
+  line-height: 1.35;
+  color: rgba(255, 240, 210, 0.6);
+}
+.galaBoton {
+  margin-top: 14px;
+}
+@media (max-width: 380px) {
+  .galaClub, .botaCaja { gap: 7px; }
+  .galaCrest { width: 34px; }
+  .galaShirt { width: 36px; }
+  .galaBota { width: 76px; }
+}
+
+/* =================== HISTORIAL: el palmarés de todas las temporadas ========
+   The menu's third button. The photo (icons/fondo.png) is already in place from
+   `.screen.night`; two veils keep it dark. Everything below is built by
+   src/historial.js from the `historialTemporadas` array: the empty state, the
+   quick season chips and one collapsible card per season with its three blocks. */
+.screen.hist {
+  place-items: start center;                 /* the list grows downwards */
+  padding-top: max(58px, calc(env(safe-area-inset-top) + 48px));
+}
+.histBack { z-index: 30; }                   /* over the veils, same as the coach screen */
+.histWrap {
+  position: relative;
+  z-index: 2;                                /* over the veil and the shadow pool */
+  width: min(960px, 100%);
+  display: grid;
+  gap: 10px;
+  padding-bottom: 26px;
+}
+.histKickerGrande {
+  margin: 0;
+  text-align: center;
+  font-size: 9.5px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: rgba(255, 226, 150, 0.72);
+}
+.histPantallaTitulo {
+  margin: 0;
+  text-align: center;
+  font-size: clamp(24px, 6vw, 40px);
+  letter-spacing: 0.04em;
+  color: #ffe9a8;
+  text-shadow: 0 0 22px rgba(255, 190, 60, 0.45), 0 0 46px rgba(255, 150, 20, 0.22);
+}
+.histSubtitulo {
+  margin: 0 0 4px;
+  text-align: center;
+  font-size: 11.5px;
+  color: rgba(226, 240, 252, 0.66);
+}
+/* `hidden` has to win over the display rules below, as everywhere else here */
+.histVacio[hidden],
+.histSelector[hidden],
+.histTemporadas[hidden] { display: none; }
+
+/* ------------------------------------------------------- aún no hay nada ---- */
+.histVacio {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 26px 20px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 208, 96, 0.22);
+  background: rgba(8, 14, 20, 0.62);
+  text-align: center;
+}
+.histVacioSello {                            /* a gold medal, drawn with CSS only */
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 214, 110, 0.55);
+  background: radial-gradient(circle at 34% 30%, #fff6cf, #f0c34b 46%, #8a6410 100%);
+  box-shadow: 0 0 26px rgba(255, 190, 70, 0.35), inset 0 0 10px rgba(255, 255, 255, 0.4);
+}
+.histVacioTexto {
+  margin: 0;
+  max-width: 42ch;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #fff3d6;
+}
+
+/* -------------------------------------------------- selector rápido T1, T2… */
+.histSelector {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  padding: 2px 0 4px;
+}
+.histChip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 208, 96, 0.28);
+  background: rgba(12, 9, 3, 0.6);
+  color: #ffe6a6;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.histChip:hover { background: rgba(60, 42, 6, 0.75); }
+
+/* --------------------------------------------------- una tarjeta por campaña */
+.histTemporadas { display: grid; gap: 12px; }
+.histTemporada {
+  border-radius: 16px;
+  border: 1px solid rgba(255, 208, 96, 0.2);
+  background: linear-gradient(180deg, rgba(10, 16, 24, 0.82), rgba(4, 10, 16, 0.86));
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+.histTemporada.histAbierta { border-color: rgba(255, 208, 96, 0.4); }
+.histCabeza {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  background: none;
+  border: 0;
+  color: inherit;
+  text-align: left;
+}
+.histNum {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #ffe08c;
+}
+.histMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 8px;
+  font-size: 11px;
+  color: rgba(226, 240, 252, 0.64);
+}
+.histInsignia {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #7ef0b4;
+}
+.histFlecha {
+  font-size: 12px;
+  color: rgba(255, 224, 140, 0.7);
+  transition: transform 0.16s ease;
+}
+.histTemporada.histAbierta .histFlecha { transform: rotate(180deg); }
+.histCuerpo {
+  display: grid;
+  gap: 10px;
+  padding: 0 13px 14px;
+}
+.histCuerpo[hidden] { display: none; }
+.histBloque {
+  display: grid;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(6, 11, 17, 0.55);
+}
+.histBloqueTitulo {
+  margin: 0 0 2px;
+  font-size: 9.5px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(174, 214, 246, 0.6);
+}
+
+/* bloque 1: la final de la Champions, con el campeón en dorado */
+.histBloqueChamp {
+  border-color: rgba(255, 208, 96, 0.26);
+  background: radial-gradient(120% 130% at 50% 0%, rgba(96, 64, 6, 0.34), rgba(6, 11, 17, 0.6));
+}
+.histCampeon {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: #ffd867;
+  text-shadow: 0 0 18px rgba(255, 180, 50, 0.45);
+}
+.histSubcampeon { margin: 0; font-size: 12px; color: rgba(232, 244, 255, 0.8); }
+.histMarcador {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #dff0ff;
+}
+
+/* bloque 2: los dos trofeos individuales */
+.histOro {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 208, 96, 0.16);
+  background: rgba(14, 10, 3, 0.6);
+}
+.histOroBalon { box-shadow: inset 0 0 22px rgba(255, 190, 60, 0.1); }
+.histOroEtiqueta {
+  margin: 0;
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(255, 226, 150, 0.62);
+}
+.histOroFila { display: flex; align-items: center; gap: 9px; }
+.histOroTexto { display: grid; gap: 2px; min-width: 0; }
+.histOroNombre { margin: 0; font-size: 14px; font-weight: 800; color: #fff3d6; }
+.histOroClub { margin: 0; font-size: 11px; color: rgba(232, 244, 255, 0.72); }
+.histOroGoles { margin: 0; font-size: 11px; font-weight: 700; color: #ffd867; }
+.histEscudo { flex: 0 0 auto; width: 23px; height: 27px; display: block; }
+.histBandera { flex: 0 0 auto; width: 34px; height: 23px; display: block; border-radius: 3px; }
+
+/* bloque 3: los ocho campeones de liga y sus Pichichis */
+.histLigaFila {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 9px;
+  padding: 6px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.histLigaFila:first-of-type { border-top: 0; }
+.histLigaTexto { min-width: 0; display: grid; gap: 1px; }
+.histLigaNombre {
+  margin: 0;
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(174, 214, 246, 0.55);
+}
+.histLigaCampeon { margin: 0; font-size: 13px; font-weight: 800; color: #ffe9a8; }
+.histPichichi { margin: 0; font-size: 10.5px; color: rgba(232, 244, 255, 0.7); }
+.histLigaVacia { color: rgba(200, 214, 226, 0.35); font-weight: 600; }
+
+/* lo que ganó el club que dirigía el míster se marca en verde */
+.histTuyo::after {
+  content: " · tu club";
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #7ef0b4;
+}
+
+@media (max-width: 380px) {
+  .histCampeon { font-size: 14px; }
+  .histMeta { font-size: 10px; }
+  .histCabeza { padding: 10px 11px; gap: 7px; }
+  .histCuerpo { padding: 0 10px 12px; }
+}
+
+/* ======================= LA VITRINA EN MINIATURA y los trofeos del jugador
+   Las copas que ha ganado un club van ENCIMA de su nombre y las de cada
+   futbolista al lado del suyo. Son lienzos diminutos dibujados con código (los
+   mismos trofeos de siempre, sólo que encogidos), así que la fila se coloca con
+   flex y se parte sola si no cabe. Un club sin títulos no tiene fila: no ocupa
+   ni un píxel. */
+.vitrina,
+.insignias {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  line-height: 0;
+  vertical-align: middle;
+}
+
+/* la del club, encima del nombre: un pelín de aire para que respire */
+.vitrina { margin: 1px 0 2px; max-width: 100%; }
+
+/* la del jugador, pegada al nombre y sin empujar el resto de la fila */
+.insignias { margin-left: 4px; gap: 1px; }
+
+.fichPresupuesto .vitrinaClub { margin-left: 8px; }
+
+canvas.trofeoMini { display: block; flex: 0 0 auto; }
+
+/* ================================ EL BOTÓN DE REINICIAR TODO Y SU PREGUNTA
+   Un botón pequeño y apagado debajo de los tres grandes: se ve, pero no invita
+   a tocarlo. La pregunta va en su propia capa por encima de todo el menú. */
+.resetBtn {
+  /* en la rejilla del menú se estira solo: se pide pequeño y centrado */
+  justify-self: center;
+  width: auto;
+  margin-top: 2px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(214, 230, 245, 0.6);
+  font-size: clamp(10px, 2.2vw, 12px);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+.resetBtn:hover,
+.resetBtn:focus-visible {
+  color: #ffd9d9;
+  border-color: rgba(255, 120, 120, 0.55);
+  background: rgba(255, 90, 90, 0.12);
+}
+.resetBtn:active { transform: translateY(1px); }
+
+.resetDialog {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(4, 10, 16, 0.78);
+  backdrop-filter: blur(3px);
+}
+/* la capa empieza oculta y sólo se abre al pulsar el botón */
+.resetDialog[hidden] { display: none; }
+
+.resetCard {
+  width: min(420px, 100%);
+  padding: 20px 18px 16px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 120, 120, 0.35);
+  background: linear-gradient(180deg, #16202c, #0c141d);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  text-align: center;
+}
+.resetPregunta {
+  margin: 0 0 8px;
+  font-size: clamp(15px, 3.4vw, 18px);
+  font-weight: 900;
+  color: #ffffff;
+  line-height: 1.25;
+}
+.resetNota {
+  margin: 0 0 16px;
+  font-size: clamp(10.5px, 2.4vw, 12px);
+  color: rgba(214, 230, 245, 0.66);
+  line-height: 1.35;
+}
+.resetBtns { display: grid; gap: 9px; }
+.resetSi,
+.resetNo {
+  padding: 11px 14px;
+  border-radius: 12px;
+  font-weight: 900;
+  font-size: clamp(12px, 2.9vw, 14px);
+  cursor: pointer;
+}
+.resetSi {
+  border: 1px solid rgba(255, 96, 96, 0.7);
+  background: linear-gradient(180deg, #e04848, #a01f1f);
+  color: #fff6f6;
+}
+.resetSi:hover,
+.resetSi:focus-visible { background: linear-gradient(180deg, #f25b5b, #b32727); }
+.resetSi:active { transform: translateY(1px); }
+.resetNo {
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.07);
+  color: #e8f4ff;
+}
+.resetNo:hover,
+.resetNo:focus-visible { background: rgba(255, 255, 255, 0.14); }
+.resetNo:active { transform: translateY(1px); }
+
+
+

@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<meta name="theme-color" content="#040d18" />
+<meta name="description" content="FIFA TONI: fútbol arcade 7 contra 7 en vista lateral, hecho con HTML5 Canvas. Jugable con dedo, ratón o teclado, instalable como app." />
+<title>FIFA TONI</title>
+<link rel="manifest" href="./manifest.webmanifest" />
+<!-- the picture the person supplied is the icon everywhere: tab, home screen, and
+     the installable app (the manifest lists the very same file) -->
+<link rel="icon" href="./icons/fondo.png" type="image/png" />
+<link rel="apple-touch-icon" href="./icons/fondo.png" />
+<link rel="mask-icon" href="./icons/fondo.png" color="#040d18" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="FIFA TONI" />
+<link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+
+<div id="stage">
+  <canvas id="game" aria-label="Partido de fútbol" role="img"></canvas>
+</div>
+
+<!-- ------- controles en pantalla: siempre visibles, con dedo (touch) o con ratón -->
+<div id="pad" aria-hidden="false">
+  <div id="stick" aria-label="Joystick de movimiento">
+    <div id="knob"></div>
+  </div>
+  <div id="actions">
+    <button class="action pass" data-action="pass" aria-label="Pasar">PASAR</button>
+    <button class="action switch" data-action="switch" aria-label="Cambiar de jugador o entrar al rival">CAMBIAR</button>
+    <button class="action shoot" data-action="shoot" aria-label="Chutar (mantén pulsado para cargar potencia)">CHUTAR</button>
+  </div>
+</div>
+
+<button id="pauseBtn" class="chip" aria-label="Pausa" title="Pausa">II</button>
+
+<!-- ------------------------------------------- 1. pantalla negra de entrada -->
+<!-- The black screen with one centred button exists for one reason: a real tap
+     is what lets the browser play the intro WITH SOUND. Pressing play from
+     code alone would be muted by every phone and most computers. -->
+<div id="intro" class="screen overlay">
+  <button id="enterBtn" class="enter" aria-label="Entrar en FIFA TONI">
+    <span class="enter-kicker">Toca para empezar</span>
+    <span class="enter-text">ENTRAR FIFA TONI</span>
+    <span class="enter-note">22 segundos de intro con sonido</span>
+  </button>
+</div>
+
+<!-- ------------------------------------------------ 2. el vídeo de entrada -->
+<div id="introFilm" class="screen overlay film" hidden>
+  <video id="introVideo" playsinline webkit-playsinline preload="auto" controls="false"
+         disablepictureinpicture
+         src="./icons/fifa%20toni.mp4"></video>
+  <button id="skipBtn" class="skip" aria-label="Saltar la intro">Saltar intro</button>
+</div>
+
+<!-- ------------------------------------------------- 3. menú principal -->
+<div id="menu" class="screen night" hidden>
+  <div class="menuWrap">
+    <h1 class="neon">FIFA TONI</h1>
+    <p class="neonSub">Fútbol arcade 7 contra 7</p>
+
+    <nav class="menuBtns" aria-label="Menú principal">
+      <button id="signingsBtn" class="bigBtn violet">FICHAJES</button>
+      <button id="startBtn" class="bigBtn green">EMPEZAR TEMPORADA</button>
+      <button id="historyBtn" class="bigBtn blue">HISTORIAL</button>
+      <button id="resetBtn" class="resetBtn" type="button">Reiniciar todo</button>
+    </nav>
+
+    <div class="row menuRow">
+      <button id="soundBtn" class="ghost" aria-pressed="true">🔊 Sonido</button>
+      <button id="installBtn" class="ghost" hidden>Instalar app</button>
+    </div>
+
+    <details class="help">
+      <summary>Cómo se juega</summary>
+      <ul>
+        <li><b>Mover:</b> joystick de la izquierda (dedo o ratón) · flechas o WASD.</li>
+        <li><b>Teclado:</b> 1: Pasar · 2: Cambiar / Centrar · 0: Chutar (mantén pulsado para cargar potencia).</li>
+        <li><b>En pantalla:</b> PASAR, CAMBIAR y CHUTAR hacen lo mismo con el dedo o el ratón.</li>
+        <li><b>Atajos de siempre:</b> Espacio pasa, J chuta, K centra, L o Tab cambia.</li>
+        <li><b>Pausa:</b> P o Esc.</li>
+        <li>Con el balón, el joystick también apunta el tiro arriba o abajo de la portería.</li>
+      </ul>
+    </details>
+  </div>
+</div>
+
+<!-- ------------- 3b. REINICIAR TODO: la pregunta antes de borrar el juego -->
+<div id="resetDialog" class="resetDialog" hidden>
+  <div class="resetCard" role="alertdialog" aria-modal="true" aria-labelledby="resetPregunta">
+    <p id="resetPregunta" class="resetPregunta">¿Estás seguro de que deseas reiniciar todo?</p>
+    <p class="resetNota">Se borran el entrenador, la foto, el historial, el palmarés, los presupuestos, los fichajes y la temporada en curso.</p>
+    <div class="resetBtns">
+      <button id="resetYesBtn" class="resetSi" type="button">Sí, borrar todo</button>
+      <button id="resetNoBtn" class="resetNo" type="button">Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ------------------- 4. FICHAJES: las 8 ligas, sus clubes y sus plantillas -->
+<div id="signings" class="screen night thin" hidden>
+  <div class="card">
+    <h2>FICHAJES</h2>
+    <p class="tag">Explorador de las 8 ligas y sus 64 clubes. Ficha, vende y despide: el precio de un jugador es su nivel y todo queda guardado.</p>
+
+    <!-- Las 4 joyas extranjeras de la temporada: 1 POR, 1 DEF, 1 MED y 1 DEL. -->
+    <section class="joyas" aria-label="Cuatro joyas extranjeras">
+      <div class="joyasCab">
+        <p class="joyasKicker">4 NUEVAS JOYAS EXTRANJERAS</p>
+        <button id="fichJoyasRenovar" class="joyasRenovar" type="button">Renovar joyas</button>
+      </div>
+      <div id="fichJoyas" class="fichJoyas"></div>
+      <p id="fichJoyasNota" class="joyasNota tag">Sorteo del 1 al 10: 1-4 nivel 50, 5-6 nivel 75, 7-8 nivel 90, 9-10 nivel 100.</p>
+    </section>
+
+    <div class="carrusel">
+      <button id="fichLigaPrev" class="flecha" type="button" aria-label="Liga anterior">‹</button>
+      <div class="clasLigaInfo">
+        <canvas id="fichBandera" class="clasBandera" width="132" height="88" aria-hidden="true"></canvas>
+        <p id="fichLigaNombre" class="clasLigaNombre">España</p>
+      </div>
+      <button id="fichLigaNext" class="flecha" type="button" aria-label="Liga siguiente">›</button>
+    </div>
+
+    <div id="fichClubes" class="fichClubes"></div>
+    <div id="fichPlantilla" class="fichPlantilla"></div>
+
+    <button id="signingsBack" class="primary">VOLVER</button>
+  </div>
+</div>
+
+<!-- ---------------------- 5. HISTORIAL: el palmarés de todas las temporadas
+     One card per campaign, from Temporada 1 onward: the Champions final, the
+     two individual trophies and the eight league champions with their Pichichi.
+     The list is built from localStorage by src/historial.js. -->
+<div id="history" class="screen night thin hist" hidden>
+  <button id="historyBack" class="coachBack histBack" type="button">‹ Volver al Menú</button>
+  <div class="histWrap">
+    <p class="histKickerGrande">Palmarés</p>
+    <h2 class="histPantallaTitulo">HISTORIAL</h2>
+    <p id="histSubtitulo" class="histSubtitulo"></p>
+    <div id="histVacio" class="histVacio" hidden>
+      <span class="histVacioSello" aria-hidden="true"></span>
+      <p class="histVacioTexto">Aún no hay temporadas completadas. ¡Termina tu primera temporada para inaugurar el palmarés!</p>
+      <button id="histVacioBtn" class="primary" type="button">Volver al Menú</button>
+    </div>
+    <div id="histSelector" class="histSelector" hidden></div>
+    <div id="histTemporadas" class="histTemporadas" hidden></div>
+  </div>
+</div>
+
+<!-- --------------------- 6. EMPEZAR TEMPORADA: creador del perfil del entrenador
+     Two steps before the season: the photo (framed and cut into a circle by a
+     canvas) and the name. Both are kept in this browser's localStorage, so the
+     coach is still there the next time the game is opened. Only one sub-screen
+     is visible at a time (#coachKnown, #coachPick, #coachCrop, #coachNameCard,
+     #coachReady); the VOLVER AL MENÚ button sits over all of them. -->
+<div id="coach" class="screen night coach" hidden>
+  <button id="coachBack" class="coachBack" type="button">‹ Volver al menú</button>
+
+  <!-- 1a. there is already a coach in this browser -->
+  <section id="coachKnown" class="coachCard" hidden>
+    <p class="tiny">Tu entrenador</p>
+    <div class="coachFace"><img id="coachKnownFace" alt="Foto del entrenador" /></div>
+    <p id="coachKnownName" class="coachKnownName">Entrenador</p>
+    <button id="coachContinueBtn" class="primary" type="button">CONTINUAR CON ESTE ENTRENADOR</button>
+    <button id="coachNewBtn" class="ghost wide" type="button">CREAR NUEVO ENTRENADOR</button>
+  </section>
+
+  <!-- 1b. choose the photo (a new coach, or a replacement) -->
+  <section id="coachPick" class="coachCard" hidden>
+    <p class="tiny">Paso 1 de 2 · Foto</p>
+    <div class="coachFace empty" aria-hidden="true">📷</div>
+    <h2>Foto del entrenador</h2>
+    <p class="tag">Elige una foto de la galería y encájala en el círculo, o empieza con la silueta por defecto.</p>
+    <button id="coachUploadBtn" class="primary" type="button">SUBIR FOTO DE GALERÍA</button>
+    <input id="coachFile" class="srFile" type="file" accept="image/*" aria-label="Elegir una foto de la galería" />
+    <button id="coachSkipBtn" class="ghost wide" type="button">SALTAR</button>
+  </section>
+
+  <!-- 1c. the circular cropper: drag to move, slide to zoom -->
+  <section id="coachCrop" class="coachCard" hidden>
+    <p class="tiny">Paso 1 de 2 · Encuadre</p>
+    <h2>Encuadra tu cara</h2>
+    <div class="cropFrame">
+      <canvas id="cropCanvas" width="320" height="320" aria-label="Vista previa de la foto dentro del círculo"></canvas>
+    </div>
+    <p class="tag">Arrastra la foto con el dedo o el ratón y usa el zoom para que la cara quede en el centro.</p>
+    <label class="cropZoomLabel" for="cropZoom">Zoom</label>
+    <input id="cropZoom" class="cropZoom" type="range" min="100" max="320" step="1" value="100" />
+    <button id="coachSaveFaceBtn" class="primary" type="button">GUARDAR CARA</button>
+  </section>
+
+  <!-- 2. the name, right after the photo -->
+  <section id="coachNameCard" class="coachCard" hidden>
+    <p class="tiny">Paso 2 de 5 · Nombre</p>
+    <div class="coachFace"><img id="coachNamePhoto" alt="Foto del entrenador" /></div>
+    <h2>Nombre del entrenador</h2>
+    <input id="coachNameInput" class="coachNameInput" type="text" maxlength="25" placeholder="Escribe tu nombre"
+           autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-label="Nombre del entrenador" />
+    <button id="coachNameBtn" class="primary" type="button">CONFIRMAR Y SEGUIR</button>
+    <p class="tag">Se guarda en este dispositivo. Podrás cambiarlo más adelante.</p>
+  </section>
+
+  <!-- 3. the league: a sideways carousel of the 8 leagues, each with its drawn flag -->
+  <section id="coachLiga" class="coachCard coachWide" hidden>
+    <p class="tiny">Paso 3 de 5 · Liga</p>
+    <h2>Elige tu liga</h2>
+    <div class="carrusel">
+      <button id="ligaPrev" class="flecha" type="button" aria-label="Liga anterior">‹</button>
+      <div id="ligaCard" class="ligaCard" role="button" tabindex="0" aria-label="Ver los clubes de la liga elegida">
+        <canvas id="ligaBandera" width="240" height="160" aria-hidden="true"></canvas>
+        <p id="ligaNombre" class="ligaNombre">España</p>
+        <p id="ligaCuenta" class="tiny">1 de 8</p>
+      </div>
+      <button id="ligaNext" class="flecha" type="button" aria-label="Liga siguiente">›</button>
+    </div>
+    <div id="ligaPuntos" class="puntos" aria-hidden="true"></div>
+    <button id="ligaElegirBtn" class="primary" type="button">VER CLUBES</button>
+  </section>
+
+  <!-- 4. the 8 clubs of that league, each with its shirt drawn in both colours -->
+  <section id="coachClub" class="coachCard coachWide" hidden>
+    <p class="tiny">Paso 4 de 5 · Club</p>
+    <h2 id="clubLigaNombre">Clubes</h2>
+    <div id="clubGrid" class="clubGrid"></div>
+    <button id="clubCambiarLigaBtn" class="ghost wide" type="button">CAMBIAR DE LIGA</button>
+  </section>
+
+  <!-- 5. everything saved: the next screen of the season will start here -->
+  <section id="coachReady" class="coachCard" hidden>
+    <p class="tiny">Entrenador listo</p>
+    <div class="coachRow">
+      <div class="coachFace"><img id="coachReadyPhoto" alt="Foto del entrenador" /></div>
+      <canvas id="coachReadyCrest" class="coachReadyCrest" width="150" height="176" aria-hidden="true"></canvas>
+    </div>
+    <h2 id="coachReadyName">Entrenador</h2>
+    <p id="coachReadyClub" class="coachReadyClub">Sin club todavía</p>
+    <p class="tag">Guardado en este dispositivo. Aquí empezará el siguiente paso de la temporada.</p>
+    <button id="coachReadyBtn" class="primary" type="button">VOLVER AL MENÚ</button>
+  </section>
+
+  <p id="coachNote" class="coachNote" role="status" hidden></p>
+</div>
+
+<!-- ---------------------------- presentación oficial: la firma y la portada SPORT
+     Se abre sola al elegir club. Escena 1: una animación dibujada en un canvas
+     (src/presentacion.js) — el entrenador entra en el despacho presidencial, firma
+     con pluma dorada, sella el contrato y posa con la camiseta del club entre
+     flashes de cámaras. Escena 2: la portada del periódico SPORT con el titular
+     del fichaje. -->
+<div id="presentacion" class="screen presentacion" hidden>
+  <section id="firmaEscena" class="firmaEscena">
+    <canvas id="firmaLienzo" width="1000" height="620" aria-label="El entrenador firma el contrato y posa con la camiseta del club"></canvas>
+    <button id="firmaSaltarBtn" class="saltar" type="button">Saltar</button>
+  </section>
+
+  <section id="portadaEscena" class="portadaEscena" hidden>
+    <div class="periodico" id="periodico">
+      <p id="portadaAntetitulo" class="cintillo">ÚLTIMA HORA</p>
+      <header class="cabecera">
+        <h2 class="masthead">SPORT</h2>
+        <p id="portadaFecha" class="periodicoFecha">Edición especial</p>
+      </header>
+      <h3 id="portadaTitular" class="titular">¡NOTICIA BOMBA! HAY NUEVO ENTRENADOR</h3>
+      <div class="portadaFoto">
+        <canvas id="portadaFoto" width="460" height="580" aria-label="El entrenador con la camiseta del club"></canvas>
+        <canvas id="portadaEscudo" class="portadaEscudo" width="150" height="176" aria-hidden="true"></canvas>
+        <p id="portadaPie" class="pie">Presentado en el estadio</p>
+      </div>
+      <button id="portadaContinuarBtn" class="primary portadaContinuar" type="button">CONTINUAR A LA TEMPORADA</button>
+    </div>
+    <button id="portadaSaltarBtn" class="saltar" type="button">Saltar</button>
+  </section>
+</div>
+
+<!-- ------------------------- 8. LA TEMPORADA: siete pantallas en una sola
+     — el panel del míster con sus cuatro botones, el próximo partido, la
+     clasificación de las 8 ligas, la plantilla, el calendario, los resultados
+     de la jornada y los campeones. Sólo se ve una a la vez (hidden). -->
+<div id="temporada" class="screen night temp" hidden>
+  <button id="tempBack" class="coachBack tempBack" type="button">‹ Volver al menú</button>
+
+  <!-- el panel: la foto del míster, el escudo y la camiseta de su club, la
+       jornada en la que está y los cuatro botones grandes -->
+  <section id="tempPanel" class="tempCard" hidden>
+    <p class="tiny">Temporada</p>
+    <div class="tempHead">
+      <div class="coachFace"><img id="tempCoachPhoto" alt="Foto del entrenador" /></div>
+      <canvas id="tempCrest" class="tempCrest" width="150" height="176" aria-hidden="true"></canvas>
+      <canvas id="tempShirt" class="tempShirt" width="180" height="180" aria-hidden="true"></canvas>
+    </div>
+    <h2 id="tempCoachName" class="tempName">Entrenador</h2>
+    <p id="tempClubName" class="tempClub">Sin club</p>
+    <p id="tempPotencial" class="tempPotencial">Potencial Total 0</p>
+    <p id="tempJornada" class="tempJornada">Jornada 1 de 7</p>
+    <div class="tempBtns">
+      <button id="tempProximoBtn" class="bigBtn green" type="button">PRÓXIMO PARTIDO</button>
+      <button id="tempClasificacionBtn" class="bigBtn violet" type="button">CLASIFICACIÓN</button>
+      <button id="tempPlantillaBtn" class="bigBtn blue" type="button">PLANTILLA / ALINEACIÓN</button>
+      <button id="tempCalendarioBtn" class="bigBtn amber" type="button">CALENDARIO / RESULTADOS</button>
+      <button id="tempGoleadoresBtn" class="bigBtn silver" type="button">GOLEADORES</button>
+    </div>
+  </section>
+
+  <!-- PRÓXIMO PARTIDO: tu escudo y tu camiseta contra los del rival -->
+  <section id="tempProximo" class="tempCard" hidden>
+    <p class="tiny">Jornada <span id="proxJornada">1</span> de 7</p>
+    <div class="tempVS">
+      <div class="tempSide">
+        <canvas id="proxLocalCrest" class="tempMiniCrest" width="150" height="176" aria-hidden="true"></canvas>
+        <canvas id="proxLocalShirt" class="tempMiniShirt" width="180" height="180" aria-hidden="true"></canvas>
+        <p id="proxLocalName" class="tempSideName">Tu club</p>
+        <p id="proxLocalPot" class="tempSidePot">Potencial 0</p>
+      </div>
+      <div class="tempVSword" aria-hidden="true">VS</div>
+      <div class="tempSide">
+        <canvas id="proxVisitCrest" class="tempMiniCrest" width="150" height="176" aria-hidden="true"></canvas>
+        <canvas id="proxVisitShirt" class="tempMiniShirt" width="180" height="180" aria-hidden="true"></canvas>
+        <p id="proxVisitName" class="tempSideName">Rival</p>
+        <p id="proxVisitPot" class="tempSidePot">Potencial 0</p>
+      </div>
+    </div>
+    <p id="proxNota" class="tag">Se juegan todos los partidos de la jornada, también los de las otras ligas.</p>
+    <button id="jugarPartidoBtn" class="primary" type="button">JUGAR PARTIDO</button>
+    <button id="proxVolverBtn" class="ghost wide" type="button">VOLVER</button>
+  </section>
+
+  <!-- CLASIFICACIÓN: la bandera arriba, flechas y deslizamiento para cambiar
+       de liga; la fila de tu club va en rojo intenso -->
+  <section id="tempClasif" class="tempCard tempWide" hidden>
+    <p class="tiny">Clasificación</p>
+    <div class="carrusel">
+      <button id="clasLigaPrev" class="flecha" type="button" aria-label="Liga anterior">‹</button>
+      <div class="clasLigaInfo">
+        <canvas id="clasBandera" class="clasBandera" width="120" height="80" aria-hidden="true"></canvas>
+        <p id="clasLigaNombre" class="clasLigaNombre">España</p>
+      </div>
+      <button id="clasLigaNext" class="flecha" type="button" aria-label="Liga siguiente">›</button>
+    </div>
+    <p id="clasPuntos" class="tag">Tres puntos por victoria, uno por empate</p>
+    <div id="clasTabla" class="clasTabla" role="table" aria-label="Clasificación de la liga"></div>
+    <button id="clasVolverBtn" class="ghost wide" type="button">VOLVER</button>
+  </section>
+
+  <!-- PLANTILLA / ALINEACIÓN: los siete titulares en el campo con su dorsal y
+       su nombre; toca uno para cambiarlo por otro del mismo puesto -->
+  <section id="tempPlantilla" class="tempCard tempWide" hidden>
+    <p class="tiny">Plantilla y alineación</p>
+    <p id="plantFormacion" class="tempFormacion">1-2-2-2</p>
+    <p id="plantPotencial" class="plantPotencial">Potencial Total 0</p>
+    <p id="plantPresupuesto" class="plantPresupuesto">💰 Presupuesto 0</p>
+    <p class="plantSubtitulo">TITULARES (7) · solo ellos suman para el Potencial Total</p>
+    <div class="plantCampoWrap">
+      <canvas id="plantPitch" class="plantPitch" width="700" height="460" aria-label="Los siete titulares colocados en el campo"></canvas>
+    </div>
+    <div class="plantFormas" role="group" aria-label="Formación">
+      <button id="plantFormaEq" class="ghost" data-forma="equilibrada" type="button">EQUILIBRADA</button>
+      <button id="plantFormaDef" class="ghost" data-forma="defensiva" type="button">DEFENSIVA</button>
+      <button id="plantFormaOfe" class="ghost" data-forma="ofensiva" type="button">OFENSIVA</button>
+    </div>
+    <p id="plantInfo" class="tag">Toca un titular del campo y luego a uno del banquillo del mismo puesto.</p>
+    <p class="plantSubtitulo">SUPLENTES</p>
+    <div id="plantBanquillo" class="plantBanquillo"></div>
+    <button id="plantCanteraBtn" class="ghost wide" type="button">GENERAR CANTERANO (Coste: 50)</button>
+    <p id="plantCanteraNota" class="tag"></p>
+    <button id="plantVolverBtn" class="ghost wide" type="button">VOLVER</button>
+  </section>
+
+  <!-- CALENDARIO / RESULTADOS: las siete jornadas de tu liga -->
+  <section id="tempCalendario" class="tempCard tempWide" hidden>
+    <p class="tiny">Calendario y resultados</p>
+    <h2 id="calTitulo">Tu liga</h2>
+    <div id="calLista" class="calLista"></div>
+    <button id="calVolverBtn" class="ghost wide" type="button">VOLVER</button>
+  </section>
+
+  <!-- RESULTADOS DE LA JORNADA: la que acaba de terminar, liga a liga -->
+  <section id="tempResultados" class="tempCard tempWide" hidden>
+    <p class="tiny">Resultados de la jornada</p>
+    <div class="carrusel">
+      <button id="resPrev" class="flecha" type="button" aria-label="Liga anterior">‹</button>
+      <div class="clasLigaInfo">
+        <canvas id="resBandera" class="clasBandera" width="120" height="80" aria-hidden="true"></canvas>
+        <p id="resLigaNombre" class="clasLigaNombre">España</p>
+      </div>
+      <button id="resNext" class="flecha" type="button" aria-label="Liga siguiente">›</button>
+    </div>
+    <p id="resJornada" class="tempJornada">Jornada 1</p>
+    <div id="resLista" class="resLista"></div>
+    <button id="resContinuarBtn" class="primary" type="button">CONTINUAR</button>
+  </section>
+
+  <!-- CAMPEONES: los ocho campeones con su copa y los dieciséis clasificados -->
+  <section id="tempCampeones" class="tempCard tempWide" hidden>
+    <p class="tiny">Fin de la temporada</p>
+    <h2>Campeones de liga</h2>
+    <p class="tag">Los dos primeros de cada liga se clasifican para la Champions.</p>
+    <div id="campLista" class="campLista"></div>
+    <h2>Clasificados para la Champions</h2>
+    <div id="campChampions" class="campChampions"></div>
+    <button id="campSorteoBtn" class="primary" type="button">IR AL SORTEO DE CHAMPIONS</button>
+  </section>
+
+  <!-- GOLEADORES: dos pestañas, la liga y la Champions; cada fila lleva el
+       puesto, el nombre del jugador, el escudo de su club y sus goles -->
+  <section id="tempGoleadores" class="tempCard tempWide" hidden>
+    <p class="tiny">Máximos goleadores</p>
+    <!-- El mismo carrusel de la clasificación: bandera y flechas para pasar de
+         las 8 ligas a "Todas las Ligas" (la Bota de Oro de los 64 clubes) -->
+    <div id="golCarrusel" class="carrusel">
+      <button id="golLigaPrev" class="flecha" type="button" aria-label="Liga anterior">‹</button>
+      <div class="clasLigaInfo">
+        <canvas id="golBandera" class="clasBandera" width="120" height="80" aria-hidden="true"></canvas>
+        <p id="golLigaNombre" class="clasLigaNombre">España</p>
+      </div>
+      <button id="golLigaNext" class="flecha" type="button" aria-label="Liga siguiente">›</button>
+    </div>
+    <div class="golTabs" role="tablist" aria-label="Torneo">
+      <button id="golTabLiga" class="golTab golTabOn" type="button" role="tab">GOLEADORES LIGA</button>
+      <button id="golTabChamp" class="golTab" type="button" role="tab">GOLEADORES CHAMPIONS</button>
+    </div>
+    <h2 id="golTitulo">Goleadores</h2>
+    <div id="golLista" class="golLista"></div>
+    <button id="golVolverBtn" class="ghost wide" type="button">VOLVER</button>
+  </section>
+</div>
+
+<!-- ------------------------------------------------------- 9. LA CHAMPIONS
+     El sorteo animado, el cuadro de eliminatorias, los resultados de la ronda,
+     la tanda de penaltis, la pantalla de eliminado y la del campeón. Sólo se
+     ve una a la vez (hidden). -->
+<div id="champions" class="screen night temp" hidden>
+
+  <!-- EL SORTEO: los ocho cruces van apareciendo uno a uno -->
+  <section id="champSorteo" class="tempCard tempWide" hidden>
+    <p class="tiny">Sorteo</p>
+    <h2 id="sorteoTitulo">Octavos de final</h2>
+    <p class="tag">Un primero de liga contra un segundo de otro país, a partido único.</p>
+    <div id="sorteoLista" class="sorteoLista"></div>
+    <button id="sorteoContinuarBtn" class="primary" type="button" hidden>VER EL CUADRO</button>
+  </section>
+
+  <!-- EL CUADRO: octavos, cuartos, semifinales y final -->
+  <section id="champCuadro" class="tempCard tempWide" hidden>
+    <p class="tiny">Champions</p>
+    <h2 id="cuadroTitulo">Cuadro de eliminatorias</h2>
+    <div id="cuadroLista" class="cuadroLista"></div>
+    <p id="cuadroNota" class="tag">A partido único. Si hay empate, tanda de penaltis.</p>
+    <button id="cuadroJugarBtn" class="primary" type="button" hidden>JUGAR TU PARTIDO</button>
+    <button id="cuadroGoleadoresBtn" class="ghost wide" type="button">GOLEADORES DE LA CHAMPIONS</button>
+    <button id="cuadroSalirBtn" class="ghost wide" type="button">VOLVER AL PANEL</button>
+  </section>
+
+  <!-- RESULTADOS DE LA RONDA: todos los cruces de la ronda recién jugada -->
+  <section id="champRonda" class="tempCard tempWide" hidden>
+    <p class="tiny">Champions</p>
+    <h2 id="rondaTitulo">Octavos de final</h2>
+    <div id="rondaLista" class="rondaLista"></div>
+    <button id="rondaContinuarBtn" class="primary" type="button">CONTINUAR</button>
+  </section>
+
+  <!-- LA TANDA DE PENALTIS: eliges dónde chutar y hacia dónde estirarte -->
+  <section id="penaltiEscena" class="tempCard tempWide" hidden>
+    <p class="tiny">Tanda de penaltis</p>
+    <p id="penaltiMarcador" class="penaltiMarcador">TÚ 0 - 0 RIVAL</p>
+    <p id="penaltiTexto" class="penaltiTexto">Elige dónde chutar.</p>
+    <div id="penaltiHistorial" class="penaltiHistorial"></div>
+    <div id="penaltiBotones" class="penaltiBotones" role="group" aria-label="Dirección">
+      <button id="penaltiIzq" class="penaltiBtn" data-dir="izq" type="button">IZQUIERDA</button>
+      <button id="penaltiCentro" class="penaltiBtn" data-dir="centro" type="button">CENTRO</button>
+      <button id="penaltiDer" class="penaltiBtn" data-dir="der" type="button">DERECHA</button>
+    </div>
+    <button id="penaltiContinuarBtn" class="primary" type="button" hidden>CONTINUAR</button>
+  </section>
+
+  <!-- ELIMINADO O SIN CLASIFICAR: coger otro club vivo o simular el resto -->
+  <section id="champEliminado" class="tempCard tempWide" hidden>
+    <p class="tiny">Champions</p>
+    <h2 id="elimTitulo">Fin del camino</h2>
+    <p id="elimTexto" class="tag">Has quedado eliminado.</p>
+    <h3>Coge otro equipo</h3>
+    <div id="elimEquipos" class="elimEquipos"></div>
+    <button id="elimSimularBtn" class="primary" type="button">SIMULAR RESTO DE TEMPORADA</button>
+    <button id="elimCuadroBtn" class="ghost wide" type="button">VER EL CUADRO</button>
+  </section>
+
+  <!-- CAMPEÓN DE CHAMPIONS: el trofeo, el cuadro entero y los goleadores -->
+  <section id="champCampeon" class="tempCard tempWide" hidden>
+    <p class="tiny">Campeón de Europa</p>
+    <canvas id="campeonTrofeo" class="campFiesta" width="880" height="560" role="img"
+            aria-label="El campeón levanta la Copa de Europa con su afición"></canvas>
+    <div class="tempVS">
+      <div class="tempSide">
+        <canvas id="campeonCrest" class="tempMiniCrest" width="150" height="176" aria-hidden="true"></canvas>
+        <canvas id="campeonShirt" class="tempMiniShirt" width="180" height="180" aria-hidden="true"></canvas>
+      </div>
+    </div>
+    <h2 id="campeonNombre" class="campNombre">Campeón</h2>
+    <div id="campeonCuadro" class="cuadroLista"></div>
+
+    <button id="campeonGalaBtn" class="primary wide" type="button">CONTINUAR A LA GALA DE LOS PREMIOS</button>
+    <button id="campeonGoleadoresBtn" class="ghost wide" type="button">GOLEADORES DE LA CHAMPIONS</button>
+    <button id="campeonVolverBtn" class="ghost" type="button">VOLVER AL PANEL</button>
+  </section>
+
+  <!-- LA GALA: el Balón de Oro y la Bota de Oro de la temporada -->
+  <section id="champGala" class="tempCard tempWide gala" hidden>
+    <canvas id="galaFondo" class="galaFondo" aria-hidden="true"></canvas>
+    <div class="galaInterior">
+      <p class="galaKicker">Gala de fin de temporada</p>
+      <h2 class="galaTitulo">BALÓN DE ORO</h2>
+      <canvas id="galaBalon" class="galaBalon" width="720" height="820" role="img"
+              aria-label="El Balón de Oro: un balón de paneles hexagonales de oro macizo sobre una base de pirita con su placa grabada"></canvas>
+      <p id="galaBalonNombre" class="galaNombre">—</p>
+      <div class="galaClub">
+        <canvas id="galaBalonEscudo" class="galaCrest" width="132" height="154" aria-hidden="true"></canvas>
+        <canvas id="galaBalonCamiseta" class="galaShirt" width="150" height="150" aria-hidden="true"></canvas>
+        <div class="galaDatos">
+          <p id="galaBalonClub" class="galaClubNombre">—</p>
+          <p id="galaBalonGoles" class="galaGoles">—</p>
+          <p id="galaBalonNota" class="galaNota">—</p>
+        </div>
+      </div>
+
+      <!-- El reconocimiento pequeño: la Bota de Oro de todas las ligas -->
+      <section class="botaCaja" aria-labelledby="galaBotaTitulo">
+        <canvas id="galaBota" class="galaBota" width="400" height="300" role="img"
+                aria-label="La Bota de Oro: una bota de fútbol dorada y brillante"></canvas>
+        <div class="botaDatos">
+          <p class="botaKicker">Máximo goleador de todas las ligas</p>
+          <h3 id="galaBotaTitulo" class="botaTitulo">BOTA DE ORO</h3>
+          <p id="galaBotaNombre" class="botaNombre">—</p>
+          <div class="botaClub">
+            <canvas id="galaBotaEscudo" class="galaCrest chico" width="96" height="112" aria-hidden="true"></canvas>
+            <p id="galaBotaGoles" class="botaGoles">—</p>
+          </div>
+          <p id="galaBotaNota" class="botaNota">—</p>
+        </div>
+      </section>
+
+      <button id="galaContinuarBtn" class="primary wide galaBoton" type="button">CONTINUAR AL CIERRE DE TEMPORADA</button>
+    </div>
+  </section>
+
+  <!-- EL CIERRE: premios económicos, paso de los años y retiradas -->
+  <section id="champCierre" class="tempCard tempWide" hidden>
+    <p class="tiny">Cierre de temporada</p>
+    <h2>Fin de temporada</h2>
+
+    <!-- Los premios económicos de la temporada, ya sumados a cada presupuesto -->
+    <section class="premios" aria-labelledby="premiosTitulo">
+      <p class="premiosKicker">Premios económicos</p>
+      <h3 id="premiosTitulo">Lo que ha ingresado cada club</h3>
+      <p id="premiosTotal" class="premiosTotal">—</p>
+      <div id="premiosLista" class="premiosLista"></div>
+      <p class="tag premiosNota">
+        Campeón de liga +50 (España, Italia, Francia, Inglaterra y Alemania) o +20 (Holanda,
+        Portugal y Resto) · +20 por jugar la Champions · +50 el campeón de Europa. Ya está
+        en el presupuesto de cada club y las 4 joyas son nuevas para la próxima campaña.
+      </p>
+    </section>
+
+    <!-- Los que cuelgan las botas al acabar esta temporada (Año 8 cumplido) -->
+    <section id="retiradosCaja" class="retirados" aria-labelledby="retiradosTitulo">
+      <p class="retiradosKicker">Fin de carrera</p>
+      <h3 id="retiradosTitulo">Jugadores retirados esta temporada</h3>
+      <p id="retiradosTotal" class="retiradosTotal">—</p>
+      <div id="retiradosLista" class="retiradosLista"></div>
+      <p class="tag retiradosNota">
+        Cada futbolista dura 8 temporadas: empieza en el Año 1, en el Año 8 juega su última
+        campaña y al acabar se retira. No deja dinero en la caja y su puesto lo ocupa un
+        compañero del mismo puesto; si el club se queda corto, la cantera le cubre el hueco.
+      </p>
+    </section>
+
+    <button id="cierrePanelBtn" class="primary wide" type="button">VOLVER AL PANEL</button>
+  </section>
+
+  <!-- GOLEADORES DE LA CHAMPIONS, desde el cuadro o desde el campeón -->
+  <section id="champGoleadores" class="tempCard tempWide" hidden>
+    <p class="tiny">Champions</p>
+    <h2>Máximos goleadores de la Champions</h2>
+    <div id="champGolLista" class="golLista"></div>
+    <button id="champGolVolverBtn" class="ghost wide" type="button">VOLVER</button>
+  </section>
+</div>
+
+<!-- --------------------------------------------- los vídeos de transición
+     One film at a time, full screen and with sound: the start of the season
+     (after the SPORT front page) and the walk into the stadium (before every
+     match). Only the address changes between them. "Saltar" sits in the top
+     right corner, quiet, exactly like the intro's. -->
+<div id="videoPaso" class="screen overlay film videoPaso" hidden>
+  <video id="videoPasoFilm" playsinline webkit-playsinline preload="auto" disablepictureinpicture></video>
+  <button id="videoPasoSkip" class="skip" type="button">Saltar</button>
+</div>
+
+<!-- --------------------------------------------------------------- pausa -->
+<div id="pause" class="screen thin" hidden>
+  <div class="card small">
+    <h2>Pausa</h2>
+    <button id="resumeBtn" class="primary">SEGUIR JUGANDO</button>
+    <button id="quitBtn" class="ghost">Volver al menú</button>
+  </div>
+</div>
+
+<!-- -------------------------------------------------------------- final -->
+<div id="over" class="screen thin" hidden>
+  <div class="card small">
+    <p class="tiny">Resultado final</p>
+    <h2 id="overTitle">Final</h2>
+    <p id="overScore" class="score">0 - 0</p>
+    <button id="againBtn" class="primary">OTRO PARTIDO</button>
+    <button id="menuBtn" class="ghost">Menú principal</button>
+  </div>
+</div>
+
+<!-- música de los menús: suena en bucle mientras se navega por el menú,
+     FICHAJES e HISTORIAL, y se para en seco al empezar el partido -->
+<audio id="menuMusic" src="./icons/musica%20fondo.mp3" loop preload="auto"></audio>
+
+<!-- la banda sonora de la firma y de la portada del periódico: arranca con la
+     animación del despacho y no se corta al salir SPORT; se para y vuelve al
+     principio al pulsar CONTINUAR A LA TEMPORADA o Saltar -->
+<audio id="prensaMusic" src="./icons/prensa.mp3" loop preload="auto"></audio>
+<!-- el himno de la Champions: suena en bucle por el sorteo, el cuadro, los
+     resultados de ronda y los goleadores, y se corta en seco al entrar al
+     estadio (suena la banda sonora del vídeo, sin fichero aparte) -->
+<audio id="champMusic" src="./icons/himno%20champions.mp4" loop preload="auto"></audio>
+
+<!-- GENERAR CANTERANO: la tarjeta que revela el sorteo. Vive fuera de las
+     pantallas para poder abrirse igual en FICHAJES y en la Plantilla. -->
+<div id="cantera" class="cantera" hidden>
+  <div class="canteraTarjeta" role="dialog" aria-modal="true" aria-labelledby="canteraTitulo">
+    <p class="canteraKicker">CANTERA</p>
+    <h3 id="canteraTitulo">¡Nuevo canterano!</h3>
+    <p id="canteraClub" class="canteraClub"></p>
+    <p id="canteraSorteo" class="canteraSorteo">Salió un 7 · MED · Nivel 75</p>
+    <label class="canteraLabel" for="canteraNombre">Ponle nombre</label>
+    <input id="canteraNombre" class="canteraNombre" type="text" maxlength="22" autocomplete="off" spellcheck="false" placeholder="Nombre del canterano" />
+    <div class="canteraBotones">
+      <button id="canteraGuardar" class="primary wide" type="button">GUARDAR CANTERANO</button>
+    </div>
+    <p id="canteraNota" class="tag"></p>
+  </div>
+</div>
+
+<!-- EL MERCADO: un solo cuadro para las tres cosas. O elige club comprador
+     (fichajes y joyas) o pide la confirmación rápida de un despido. -->
+<div id="mercado" class="mercado" hidden>
+  <div class="mercadoTarjeta" role="dialog" aria-modal="true" aria-labelledby="mercadoTitulo">
+    <p id="mercadoKicker" class="canteraKicker">MERCADO</p>
+    <h3 id="mercadoTitulo">¿Quién lo ficha?</h3>
+    <p id="mercadoTexto" class="mercadoTexto"></p>
+    <div id="mercadoLista" class="mercadoLista"></div>
+    <div class="canteraBotones">
+      <button id="mercadoOk" class="primary wide" type="button">CONFIRMAR</button>
+      <button id="mercadoCancelar" class="ghost wide" type="button">CANCELAR</button>
+    </div>
+    <p id="mercadoNota" class="tag"></p>
+  </div>
+</div>
+
+<pre id="selftest-json" hidden></pre>
+<noscript>Este juego necesita JavaScript activado.</noscript>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

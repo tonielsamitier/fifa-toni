@@ -1,0 +1,315 @@
+// ---------------------------------------------------------------------------
+//  Team brains for both sides.
+//
+//  Attacking: the carrier dribbles, passes into space or shoots; the two
+//  nearest teammates make support runs and pull away from their markers.
+//  Defending: the nearest players press the carrier, the rest hold a shape and
+//  mark. Keepers come off the line and dive when a shot is on target.
+// ---------------------------------------------------------------------------
+
+import { CFG, clamp, nivelFactor } from './config.js';
+
+const L = CFG.pitch.length;
+const W = CFG.pitch.width;
+const HALF_W = W / 2;
+
+function attackDir(team) {
+  return team === 'home' ? 1 : -1;
+}
+
+function goalCentre(team) {
+  return { x: team === 'home' ? L : 0, y: HALF_W };
+}
+
+function nearestOf(players, x, y, skip) {
+  let best = null;
+  let bestD = Infinity;
+  for (const p of players) {
+    if (p === skip) continue;
+    const d = (p.x - x) ** 2 + (p.y - y) ** 2;
+    if (d < bestD) { bestD = d; best = p; }
+  }
+  return { player: best, dist: Math.sqrt(bestD) };
+}
+
+// Where the ball will be on the grass in `t` seconds (ignoring bounces).
+function ballAt(game, t) {
+  const b = game.ball;
+  const decay = Math.max(0, 1 - CFG.ball.rollFriction * t * 0.25);
+  return {
+    x: clamp(b.x + b.vx * t * decay, 0, L),
+    y: clamp(b.y + b.vy * t * decay, 0, W)
+  };
+}
+
+function teamShape(game, team, dir, hasBall) {
+  // how far up the pitch the team is set up: 0 at its own goal, 1 at the other
+  const b = game.ball;
+  const advance = dir > 0 ? b.x / L : 1 - b.x / L;
+  return {
+    advance,
+    push: hasBall ? 0.10 : 0.0
+  };
+}
+
+function slotTarget(game, p, team, dir, shape, ball) {
+  const frac = clamp(p.slot.x + (shape.advance - 0.5) * 0.62 + shape.push, 0.045, 0.955);
+  let tx = dir > 0 ? frac * L : L - frac * L;
+  let ty = p.slot.y * W + (ball.y - HALF_W) * 0.34;
+  return { x: clamp(tx, 1.2, L - 1.2), y: clamp(ty, 2.0, W - 2.0) };
+}
+
+function supportTarget(game, p, team, dir, opp, carrier) {
+  const b = game.ball;
+  const shape = teamShape(game, team, dir, true);
+  const base = slotTarget(game, p, team, dir, shape, b);
+
+  // pull away from the nearest marker (this is the "desmarque")
+  const marker = nearestOf(opp, p.x, p.y);
+  if (marker.player && marker.dist < 9) {
+    const dx = p.x - marker.player.x;
+    const dy = p.y - marker.player.y;
+    const dl = Math.hypot(dx, dy) || 1;
+    base.x += (dx / dl) * (9 - marker.dist) * 0.55;
+    base.y += (dy / dl) * (9 - marker.dist) * 0.55;
+  }
+
+  // forwards run in behind when the ball is ahead of them
+  const behindBall = dir > 0 ? p.x < b.x : p.x > b.x;
+  if (p.role === 'FWD' && behindBall) {
+    base.x += dir * 7;
+    base.y += (p.slot.y - 0.5) * 10;
+  }
+  // midfielders offer a sideways outlet
+  if (p.role === 'MID') {
+    base.y += (p.slot.y > 0.5 ? 1 : -1) * 4;
+  }
+  // stay a useful distance from the carrier, never on top of him
+  const dCar = Math.hypot(base.x - carrier.x, base.y - carrier.y);
+  if (dCar < 6) {
+    base.x += dir * (6 - dCar) * 0.8;
+    base.y += (base.y > carrier.y ? 1 : -1) * (6 - dCar) * 0.5;
+  }
+  return { x: clamp(base.x, 1.5, L - 1.5), y: clamp(base.y, 2.2, W - 2.2) };
+}
+
+function chaseTarget(game, p) {
+  const b = game.ball;
+  const d = Math.hypot(b.x - p.x, b.y - p.y);
+  // close in, and meet the ball where it is going, not where it was
+  const t = clamp(d / Math.max(4, p.speed + 4), 0.05, 0.5);
+  const target = ballAt(game, t);
+  // approach from the goal side so the tackle goes forward
+  return { x: target.x, y: target.y };
+}
+
+function keeperLogic(game, p, team, dir, dt) {
+  const b = game.ball;
+  const ownGoalX = dir > 0 ? 0 : L;
+  const half = CFG.pitch.goalWidth / 2;
+  const minY = HALF_W - half * 0.92;
+  const maxY = HALF_W + half * 0.92;
+  // La media del portero lo cambia todo: reacción, estirada y lo lejos que
+  // llega. 0 es un 50 y 1 un 100.
+  const calidad = nivelFactor(p.nivel);
+  const K = CFG.player.keeper;
+  const estirada = K.diveReach * (K.diveBase + K.diveLevel * calidad);
+  const reaccion = K.reaction * (K.reactionSlow + (K.reactionFast - K.reactionSlow) * calidad);
+
+  if (p.diveTimer > 0) {
+    // committed to the dive: slide the extra reach sideways
+    const t = 1 - p.diveTimer / K.diveTime;
+    const reach = estirada * Math.sin(t * Math.PI * 0.85);
+    p.x += p.diveVecX * reach * dt * 2.4;
+    p.y = clamp(p.y + p.diveVecY * reach * dt * 2.4, minY - 1.2, maxY + 1.2);
+    return;
+  }
+
+  const ballDist = Math.abs(b.x - ownGoalX);
+  const threat = (dir > 0 ? b.vx < -2 : b.vx > 2) && ballDist < 34;
+
+  // a shot on target: react, then dive the way the ball is heading
+  if (threat && b.speed > 9 && b.z < 2.9) {
+    p.reactTimer = (p.reactTimer || 0) + dt;
+    if (p.reactTimer > reaccion) {
+      const t = (ballDist / Math.max(4, Math.abs(b.vx))) || 0.4;
+      const crossingY = b.y + b.vy * t;
+      const dy = crossingY - p.y;
+      // solo se tira a por lo que cree que puede alcanzar: un 50 se queda
+      // clavado en los tiros cruzados, un 90 llega a casi todos
+      const alcance = estirada * 0.75 + 0.55;
+      if (Math.abs(dy) > 0.55 && Math.abs(dy) < alcance) {
+        p.startDive(dy > 0 ? 1 : -1, 0.15 * dir, Math.sign(dy));
+        p.reactTimer = 0;
+      }
+    }
+  } else {
+    p.reactTimer = Math.max(0, (p.reactTimer || 0) - dt);
+  }
+
+  // come off the line when the ball is close, otherwise hold the goal line
+  let lineX = ownGoalX + dir * 0.55;
+  if (ballDist < 22) lineX = ownGoalX + dir * clamp((22 - ballDist) * 0.28, 0.5, 5.5);
+  const ty = clamp(b.y + (b.y - HALF_W) * 0.18, minY, maxY);
+  if (p.diveTimer > 0) return;
+  // el que tiene menos media también se mueve más lento bajo los palos
+  p.seek(lineX, ty, dt, K.speed * (0.80 + 0.30 * calidad));
+}
+
+// Choose who passes where: team mates scored by how dangerous the pass is.
+function pickPass(game, p, team, dir, opp) {
+  let best = null;
+  let bestScore = -Infinity;
+  for (const mate of game.teams[team]) {
+    if (mate === p || mate.isGK) continue;
+    const d = Math.hypot(mate.x - p.x, mate.y - p.y);
+    if (d < 4 || d > 42) continue;
+    const marker = nearestOf(opp, mate.x, mate.y);
+    const space = clamp(marker.dist, 0, 14);
+    const progress = dir > 0 ? (mate.x - p.x) : (p.x - mate.x);
+    let score = progress * 0.9 + space * 1.1 - d * 0.12;
+    // avoid passing across the face of your own goal
+    const ownGoalX = dir > 0 ? 0 : L;
+    if (Math.abs(mate.x - ownGoalX) < 12 && Math.abs(p.x - ownGoalX) < 18) score -= 6;
+    if (score > bestScore) { bestScore = score; best = mate; }
+  }
+  return { mate: best, score: bestScore };
+}
+
+function carrierDecision(game, p, team, dir, opp) {
+  const b = game.ball;
+  const goal = goalCentre(team);
+  const dGoal = Math.hypot(goal.x - p.x, goal.y - p.y);
+  const marker = nearestOf(opp, p.x, p.y);
+
+  // thinking happens a few times a second so the play reads calmly
+  if (p.think === undefined) p.think = 0;
+  p.think -= game.dt;
+  if (p.think > 0) return;
+  p.think = 0.16 + Math.random() * 0.14;
+
+  if (p.kickCooldown > 0) return;
+
+  const pressurised = marker.dist < CFG.player.pressureRadius;
+  const laneAngle = Math.abs(Math.atan2(goal.y - p.y, goal.x - p.x));
+  const clearShot = Math.abs(goal.y - p.y) < 16 && dGoal < CFG.player.shotRange;
+
+  if (clearShot && (!pressurised || marker.dist < 3.2) && Math.random() < 0.85) {
+    const power = clamp(0.42 + (1 - dGoal / CFG.player.shotRange) * 0.58, 0.35, 1);
+    // los delanteros también buscan el palo: cuanto mejor es su media, más
+    // cerca de la escuadra chutan, y el portero tiene que estirarse
+    const calidad = nivelFactor(p.nivel);
+    const lado = Math.random() < 0.5 ? -1 : 1;
+    const boca = Math.max(1.2, CFG.pitch.goalWidth / 2 - 0.5);
+    const donde = HALF_W + lado * boca * (0.35 + 0.5 * calidad + Math.random() * 0.25);
+    game.kickFrom(p, goal.x, donde, 'shot', power, {
+      precision: 1.25 - 0.8 * calidad,
+      lift: lado < 0 ? 1.6 : 0.7
+    });
+    return;
+  }
+
+  if (pressurised || Math.random() < 0.22) {
+    const pass = pickPass(game, p, team, dir, opp);
+    if (pass.mate && (pressurised || pass.score > 3)) {
+      const mate = pass.mate;
+      // lead the runner into space: aim a little ahead of him
+      const lead = mate.speed * 0.35;
+      const tx = mate.x + Math.sign(mate.x - p.x) * lead * 1.6;
+      const ty = mate.y + mate.vy * 0.2;
+      const kind = Math.abs(mate.y - p.y) > 18 ? 'cross' : 'pass';
+      game.kickFrom(p, clamp(tx, 1, L - 1), clamp(ty, 1, W - 1), kind, clamp(pass.score / 14 + 0.4, 0.4, 1));
+      return;
+    }
+  }
+
+  // otherwise carry it: dribble at the goal, favouring open grass
+  p.dribbleX = goal.x;
+  if (Math.abs(goal.y - p.y) > 6) {
+    p.dribbleY = clamp(goal.y + (p.y - goal.y) * 0.55, 4, W - 4);
+  } else {
+    p.dribbleY = clamp(p.y + (Math.random() - 0.5) * 6, 4, W - 4);
+  }
+}
+
+export function updateAI(game, dt) {
+  const b = game.ball;
+  const teams = game.teams;
+  game.dt = dt;
+
+  for (const team of ['home', 'away']) {
+    const dir = attackDir(team);
+    const opp = teams[team === 'home' ? 'away' : 'home'];
+    const players = teams[team];
+    const carrier = b.owner;
+    const hasBall = carrier && carrier.team === team;
+    const shape = teamShape(game, team, dir, hasBall);
+
+    // who goes for the ball
+    let chaser = null;
+    let second = null;
+    if (!hasBall) {
+      const ranked = players
+        .filter((p) => !p.isGK)
+        .map((p) => ({ p, d: Math.hypot(p.x - b.x, p.y - b.y) }))
+        .sort((a, c) => a.d - c.d);
+      chaser = ranked[0] ? ranked[0].p : null;
+      second = ranked[1] ? ranked[1].p : null;
+      if (ranked[0] && ranked[0].d > 26) second = null;   // nobody chases from way out
+    }
+
+    for (const p of players) {
+      if (p.isUser) continue;                    // the person steers this one
+      if (p.isGK) { keeperLogic(game, p, team, dir, dt); continue; }
+
+      const speedBase = (CFG.player.walkSpeed) * CFG.player.aiSpeedFactor;
+
+      if (hasBall && carrier === p) {
+        carrierDecision(game, p, team, dir, opp);
+        const tx = p.dribbleX !== undefined ? p.dribbleX : (dir > 0 ? L : 0);
+        const ty = p.dribbleY !== undefined ? p.dribbleY : HALF_W;
+        p.seek(tx, ty, dt, speedBase * 1.02);
+        continue;
+      }
+
+      if (hasBall) {
+        const t = supportTarget(game, p, team, dir, opp, carrier);
+        const d = Math.hypot(t.x - p.x, t.y - p.y);
+        const hurry = d > 14 ? 1.06 : 0.92;
+        p.seek(t.x, t.y, dt, speedBase * hurry);
+        continue;
+      }
+
+      if (p === chaser) {
+        const t = chaseTarget(game, p);
+        p.seek(t.x, t.y, dt, CFG.player.sprintSpeed * CFG.player.aiSpeedFactor);
+        // a challenge when close enough: the game resolves it
+        if (b.owner && b.owner.team !== team) {
+          const d = Math.hypot(b.owner.x - p.x, b.owner.y - p.y);
+          if (d < CFG.player.tackleRadius * 1.5 && p.kickCooldown <= 0) {
+            game.tryTackle(p, b.owner);
+          }
+        }
+        continue;
+      }
+
+      if (p === second) {
+        // second man covers the pass, half a step goal-side of the carrier
+        const t = chaseTarget(game, p);
+        const ownGoalX = dir > 0 ? 0 : L;
+        const gx = (t.x + ownGoalX) / 2;
+        p.seek(gx, clamp(t.y, 2.5, W - 2.5), dt, speedBase * 1.0);
+        continue;
+      }
+
+      // hold shape, and mark the nearest opponent when they are close by
+      const t = slotTarget(game, p, team, dir, shape, b);
+      const mark = nearestOf(opp, p.x, p.y);
+      if (mark.player && mark.dist < 12 && Math.abs(mark.player.x - p.x) < 10) {
+        t.x = (t.x + mark.player.x * 0.65) / 1.65;
+        t.y = clamp((t.y + mark.player.y * 0.7) / 1.7, 2.5, W - 2.5);
+      }
+      p.seek(t.x, t.y, dt, speedBase * 0.94);
+    }
+  }
+}
