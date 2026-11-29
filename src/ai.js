@@ -256,6 +256,12 @@ export function updateAI(game, dt) {
       chaser = ranked[0] ? ranked[0].p : null;
       second = ranked[1] ? ranked[1].p : null;
       if (ranked[0] && ranked[0].d > 26) second = null;   // nobody chases from way out
+      // Y con el balón en los pies del míster no le salen dos defensas encima:
+      // el segundo sólo ayuda si la jugada llega cerca de su propia portería.
+      if (second && carrier && carrier.esMio) {
+        const suMeta = dir > 0 ? 0 : L;
+        if (Math.abs(b.x - suMeta) > 34) second = null;
+      }
     }
 
     for (const p of players) {
@@ -282,7 +288,11 @@ export function updateAI(game, dt) {
 
       if (p === chaser) {
         const t = chaseTarget(game, p);
-        p.seek(t.x, t.y, dt, CFG.player.sprintSpeed * CFG.player.aiSpeedFactor);
+        // Menos asfixia: el que persigue ya no es más rápido que el que lleva el
+        // balón, y si el balón es del míster persigue todavía más blando, para
+        // que dé tiempo a levantar la cabeza y pensar el pase.
+        const acoso = carrier && carrier.esMio ? 0.80 : 0.92;
+        p.seek(t.x, t.y, dt, CFG.player.sprintSpeed * CFG.player.aiSpeedFactor * acoso);
         // a challenge when close enough: the game resolves it
         if (b.owner && b.owner.team !== team) {
           const d = Math.hypot(b.owner.x - p.x, b.owner.y - p.y);

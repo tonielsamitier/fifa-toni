@@ -177,13 +177,15 @@ export class BenchCoach {
     const centro = CFG.pitch.length * 0.5;
     const px = view.px(this.x);
     const nearY = view.py(CFG.pitch.width);   // the near touchline, at the bottom
-    // El doble de grande que antes, y con un mínimo en píxeles para que en un
-    // móvil pequeño su cara siga leyéndose de un vistazo.
-    const H = Math.max(56, view.playerH * 2.60);
-    // El pie sigue en el mismo sitio de la banda, pero el cuerpo es el doble de
-    // alto: la cabeza asoma por encima de la línea de banda, no empuja al muñeco
-    // fuera de la pantalla.
-    const feetY = Math.min(nearY + view.playerH * 1.30, view.h - H * 0.42);
+    // Algo más bajo que antes (2.05 en vez de 2.60 veces un jugador), con un
+    // mínimo en píxeles para que en un móvil su cara siga leyéndose.
+    const H = Math.max(48, view.playerH * 2.05);
+    // Los pies, lo más abajo que quepan, pero siempre por debajo de la línea de
+    // banda: la cabeza queda en feetY - H, así que nunca sube al césped y en un
+    // móvil no tapa el centro del campo. Si la pantalla es muy baja, antes se
+    // recorta el muñeco por abajo que dejarle invadir el campo.
+    const piesBanda = Math.min(nearY + view.playerH * 1.45, view.h - Math.max(3, H * 0.10));
+    const feetY = Math.max(piesBanda, nearY + H);
     const prof = view.depthScale / Math.max(0.0001, view.scaleX);
     const kit = this.color || '#cf2f2f';
 

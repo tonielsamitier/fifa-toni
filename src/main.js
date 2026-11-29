@@ -2797,7 +2797,7 @@ function lanzarPartidoDeLiga() {
     awayKit,
     homeCrest: crestFor(homeKit.shirt, 0),
     awayCrest: crestFor(awayKit.shirt, 1),
-    homeSquad: siete.map((j) => ({ nombre: j.nombre, dorsal: j.dorsal, nivel: j.nivel })),
+    homeSquad: siete.map((j) => ({ id: j.id, nombre: j.nombre, dorsal: j.dorsal, nivel: j.nivel })),
     // el rival también baja al campo con sus siete de verdad, con nombre y nivel
     awaySquad: rival ? jugadoresDe(rival.id) : null,
     // y los dos Potenciales Totales: de ellos sale la dificultad del partido
@@ -2820,6 +2820,24 @@ function lanzarPartidoDeLiga() {
   last = performance.now();
 }
 
+// Quién marcó en el partido que se acaba de jugar: el motor apunta cada gol con
+// el id del jugador que lo metió (game.anotadores), y de ahí salen las dos
+// listas, la del local y la del visitante, para la tabla de goleadores.
+function anotadoresDelPartido() {
+  const lista = Array.isArray(game.anotadores) ? game.anotadores : [];
+  const deLado = (lado) => lista.filter((g) => g && g.team === lado).map((g) => g.id).filter(Boolean);
+  return { home: deLado('home'), away: deLado('away') };
+}
+
+// Los goles del cruce repartidos a los dos equipos del cuadro: el míster es
+// siempre el local del motor, pero en el cuadro puede tocarle el a o el b.
+function detalleDelCruce(lado, lista) {
+  const quien = lista || anotadoresDelPartido();
+  return lado === 'a'
+    ? { a: quien.home || [], b: quien.away || [] }
+    : { a: quien.away || [], b: quien.home || [] };
+}
+
 // El partido de liga ha terminado: el marcador real cuenta para la tabla y los
 // otros 31 partidos de la jornada se simulan. Después, RESULTADOS DE LA JORNADA.
 function terminarPartidoDeLiga() {
@@ -2828,7 +2846,7 @@ function terminarPartidoDeLiga() {
   const golesContra = game.score.away;
   partidoLiga = null;
   if (temporada) {
-    jugarJornada(temporada, golesFavor, golesContra);
+    jugarJornada(temporada, golesFavor, golesContra, Math.random, anotadoresDelPartido());
     guardarTemporada(temporada);
     tempJornadaVista = jugado;
     tempLigaIndex = indiceLiga(temporada.liga);
@@ -3386,7 +3404,7 @@ function lanzarPartidoDeChampions() {
     awayKit,
     homeCrest: crestFor(homeKit.shirt, 0),
     awayCrest: crestFor(awayKit.shirt, 1),
-    homeSquad: siete.map((j) => ({ nombre: j.nombre, dorsal: j.dorsal, nivel: j.nivel })),
+    homeSquad: siete.map((j) => ({ id: j.id, nombre: j.nombre, dorsal: j.dorsal, nivel: j.nivel })),
     // el rival también baja al campo con sus siete de verdad, con nombre y nivel
     awaySquad: rival ? jugadoresDe(rival.id) : null,
     // y los dos Potenciales Totales: de ellos sale la dificultad del partido
@@ -3437,7 +3455,7 @@ function terminarPartidoDeChampions() {
     abrirTanda(info, golesMios, golesSuyos);
     return;
   }
-  cerrarCruce(champ, tie, 0, 0);
+  cerrarCruce(champ, tie, 0, 0, Math.random, detalleDelCruce(info.lado));
   simularRonda(champ, info.ronda, Math.random, info.indice);
   guardarTemporada(temporada);
   champRondaVista = info.ronda;
@@ -3490,7 +3508,10 @@ function abrirTanda(info, golesMios, golesSuyos) {
     turno: 'mio',
     esperando: false,
     decidida: false,
-    historial: []
+    historial: [],
+    // los goleadores del partido, guardados aquí porque la tanda puede durar y
+    // el motor de juego ya no se vuelve a mirar
+    anotadores: anotadoresDelPartido()
   };
   showChampStep('penalti');
   pintarTanda('Te toca chutar. Elige dónde.');
@@ -3584,7 +3605,7 @@ function cerrarTanda() {
   tie.pen = true;
   const pa = info.lado === 'a' ? info.penMio : info.penSuyo;
   const pb = info.lado === 'a' ? info.penSuyo : info.penMio;
-  cerrarCruce(champ, tie, pa, pb);
+  cerrarCruce(champ, tie, pa, pb, Math.random, detalleDelCruce(info.lado, info.anotadores));
   simularRonda(champ, info.ronda, Math.random, info.indice);
   guardarTemporada(temporada);
   champRondaVista = info.ronda;

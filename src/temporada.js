@@ -320,6 +320,28 @@ export function anotarGoles(mapa, clubId, goles, azar = Math.random, plantilla =
   return mapa;
 }
 
+// Suma los goles que marcaron unos jugadores concretos, por su id: es lo que
+// usa un partido jugado de verdad, en el que se sabe quién la metió. Si de
+// algún gol no se sabe el autor (un rechace, un gol en propia) se reparte con
+// el dado de siempre, para que el total de goles cuadre igualmente.
+export function anotarGolesExactos(mapa, clubId, ids, azar = Math.random, cuantos = 0, plantilla = null) {
+  if (!mapa || !clubId) return mapa;
+  const once = plantilla && Array.isArray(plantilla.jugadores) ? plantilla : plantillaDe(clubId);
+  const porId = new Map(once.jugadores.map((j) => [String(j.id), j]));
+  let puestos = 0;
+  for (const id of Array.isArray(ids) ? ids : []) {
+    const jugador = porId.get(String(id));
+    if (!jugador) continue;            // ya no está en la plantilla: no se apunta
+    const clave = String(clubId) + '|' + jugador.id;
+    mapa[clave] = (mapa[clave] | 0) + 1;
+    puestos += 1;
+  }
+  if (puestos < Math.max(0, cuantos | 0)) {
+    anotarGoles(mapa, clubId, Math.max(0, cuantos | 0) - puestos, azar, once);
+  }
+  return mapa;
+}
+
 // La tabla de goleadores ya ordenada: posición, nombre, dorsal, club y goles.
 // `ligaId` la limita a una liga y `clubes` a un grupo de clubes.
 export function tablaGoleadores(mapa, opciones = {}) {
@@ -359,10 +381,10 @@ function azarFijo(clave) {
 }
 
 // La tabla de goleadores de las 8 ligas, recalculada desde los marcadores: cada
-// gol de cada jornada (jugada de verdad o simulada, en cualquiera de los 64
-// clubes) suma exactamente una vez al jugador que lo marcó. Como se parte de
-// los resultados guardados, los goles de las jornadas anteriores nunca se
-// reinician y una jornada no se puede contar dos veces.
+// gol de cada jornada suma exactamente una vez al jugador que lo marcó. Los
+// partidos simulados reparten sus goles con el dado de siempre; el partido que
+// se juega de verdad trae en el marcador, como tercer dato, los ids de quienes
+// marcaron, y entonces se apunta a esos y no a suertes.
 export function goleadoresDeLiga(temporada) {
   const mapa = {};
   if (!temporada || !temporada.resultados) return mapa;
@@ -378,8 +400,14 @@ export function goleadoresDeLiga(temporada) {
         const gl = Math.max(0, marcador[0] | 0);
         const gv = Math.max(0, marcador[1] | 0);
         const clave = liga.id + '|' + (j + 1) + '|' + i;
-        anotarGoles(mapa, partido.local, gl, azarFijo(clave + '|L'));
-        anotarGoles(mapa, partido.visitante, gv, azarFijo(clave + '|V'));
+        const quien = marcador[2] && typeof marcador[2] === 'object' ? marcador[2] : null;
+        if (quien && Array.isArray(quien.local)) {
+          anotarGolesExactos(mapa, partido.local, quien.local, azarFijo(clave + '|L'), gl);
+          anotarGolesExactos(mapa, partido.visitante, quien.visitante, azarFijo(clave + '|V'), gv);
+        } else {
+          anotarGoles(mapa, partido.local, gl, azarFijo(clave + '|L'));
+          anotarGoles(mapa, partido.visitante, gv, azarFijo(clave + '|V'));
+        }
       });
     }
   });
@@ -608,7 +636,9 @@ export function asegurarGoleadores(temporada) {
 // Jugar la jornada en la que está el club: el resultado del partido del jugador
 // es el que se jugó de verdad y los otros 31 (4 de cada una de las 8 ligas) se
 // simulan. Después la temporada avanza a la jornada siguiente (8 = terminada).
-export function jugarJornada(temporada, golesFavor, golesContra, azar = Math.random) {
+// `anotadores` es opcional: los ids de quienes marcaron en el partido de verdad
+// ({ home, away }), que se guardan con el marcador para la tabla de goleadores.
+export function jugarJornada(temporada, golesFavor, golesContra, azar = Math.random, anotadores = null) {
   const jornada = Math.max(1, Math.min(JORNADAS, temporada.jornada | 0 || 1));
   const clubId = temporada.club;
 
@@ -631,6 +661,15 @@ export function jugarJornada(temporada, golesFavor, golesContra, azar = Math.ran
         const suyo = marcadorSimulado(equipoPorId(partido.local), equipoPorId(partido.visitante), azar);
         gl = suyo[0];
         gv = suyo[1];
+      }
+      // El partido del míster guarda además quién marcó, en el orden del
+      // calendario (local, visitante), para que la tabla de goleadores sume a
+      // esos jugadores y no a suertes.
+      if (anotadores && (partido.local === clubId || partido.visitante === clubId)) {
+        const detalle = partido.local === clubId
+          ? { local: anotadores.home || [], visitante: anotadores.away || [] }
+          : { local: anotadores.away || [], visitante: anotadores.home || [] };
+        return [gl, gv, detalle];
       }
       return [gl, gv];
     });

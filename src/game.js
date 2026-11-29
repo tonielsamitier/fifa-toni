@@ -112,6 +112,7 @@ export class Game {
           slot: { x: slot.x, y: slot.y },
           kit,
           name: (once && once[i] && once[i].nombre) || '',
+          squadId: (once && once[i] && once[i].id) || '',
           nivel: (once && once[i] && once[i].nivel) || 75,
           esMio: team === this.userTeam,
           number: (once && once[i] && once[i].dorsal) || NUMBERS[i] || i + 1,
@@ -193,6 +194,10 @@ export class Game {
     this.aplicarPotencial();
     this.score = { home: 0, away: 0 };
     this.stats = { shots: { home: 0, away: 0 }, goals: { home: 0, away: 0 } };
+    // Quién marcó cada gol de este partido, en orden: { team, id, name }. La
+    // liga y la Champions leen esta lista para la tabla de goleadores, en vez
+    // de repartir los goles a suertes entre la plantilla.
+    this.anotadores = [];
     this.half = 1;
     this.clock = 0;
     this.charge = 0;
@@ -426,13 +431,24 @@ export class Game {
     if (defender.kickCooldown > 0) return;
     defender.kickCooldown = CFG.player.kickCooldown;
     this.testLog.tackles += 1;
-    if (Math.random() < CFG.match.foulChance) {
-      this.foul(defender, carrier);
+    // El choque se decide por nivel: el que tiene más media gana la mayoría de
+    // las veces (un 100 contra un 50 se lleva casi todas), el que lleva el
+    // balón aguanta un poco más de pie y, cuando el que entra es el jugador y
+    // no la IA, tiene ventaja. Así se puede disputar y robar de verdad.
+    const nivelDef = defender.nivel || 75;
+    const nivelDue = carrier.nivel || 75;
+    let gana = 0.5 + (nivelDef - nivelDue) / 70;
+    // el míster gana más choques que la IA; el que lleva el balón, además, lo
+    // protege un poco (ese margen ya está en la probabilidad de no robar)
+    if (defender.esMio) gana += 0.18;
+    if (Math.random() < clamp(gana, 0.10, 0.92)) {
+      this.ball.owner = defender;
+      this.ball.lastTouch = defender;
+      this.audio.kick(0.18);
       return;
     }
-    this.ball.owner = defender;
-    this.ball.lastTouch = defender;
-    this.audio.kick(0.18);
+    // No la roba: casi siempre sigue la jugada; de vez en cuando es falta.
+    if (Math.random() < CFG.match.foulChance * 0.45) this.foul(defender, carrier);
   }
 
   foul(offender, victim) {
@@ -610,10 +626,13 @@ export class Game {
     const mv = this.input.move();
     const moving = Math.abs(mv.x) > 0.12 || Math.abs(mv.y) > 0.12;
     const onBall = this.ball.owner === p;
-    const topSpeed = onBall ? CFG.player.walkSpeed * 0.98
-      : CFG.player.walkSpeed * (this.ball.owner && this.ball.owner.team !== p.team ? 1.0 : 1.06);
+    // El del míster va más suelto que nadie: más punta que el de la IA y una
+    // aceleración mayor, para que se note ágil al correr y al regatear (con el
+    // balón en los pies, algo menos; sin él, un poco más).
+    const topSpeed = onBall ? CFG.player.walkSpeed * 1.16
+      : CFG.player.walkSpeed * (this.ball.owner && this.ball.owner.team !== p.team ? 1.18 : 1.24);
     if (moving) {
-      p.seek(p.x + mv.x * 8, p.y + mv.y * 8, dt, topSpeed, CFG.player.accel * 1.15);
+      p.seek(p.x + mv.x * 8, p.y + mv.y * 8, dt, topSpeed, CFG.player.accel * 1.55);
     } else {
       p.brake(dt);
     }
@@ -671,7 +690,7 @@ export class Game {
           const d = Math.hypot(opp.x - owner.x, opp.y - owner.y);
           if (d < CFG.player.tackleRadius && opp.kickCooldown <= 0) {
             // interceptar mejor o peor según la ventaja del partido
-            if (Math.random() < dt * 2.2 * (opp.intercepcion || 1)) this.tryTackle(opp, owner);
+            if (Math.random() < dt * 1.8 * (opp.intercepcion || 1)) this.tryTackle(opp, owner);
           }
         }
       }
@@ -705,6 +724,13 @@ export class Game {
       if (d < reach && d < bestD) { bestD = d; best = p; }
     }
     if (best) {
+      // El portero llega al balón pero no lo puede sujetar: lo despeja en
+      // diagonal hacia la banda más despejada (o el córner) en vez de dejarlo
+      // muerto delante de la portería, que es de donde salían los rebotes.
+      if (best.isGK && this.phase === 'play' && b.speed > 14) {
+        this.keeperParry(best);
+        return;
+      }
       b.owner = best;
       b.lastTouch = best;
       b.vx = 0; b.vy = 0; b.vz = 0; b.z = 0;
@@ -714,6 +740,46 @@ export class Game {
         this.testLog.saves += 1;
       }
     }
+  }
+
+  // La banda más despejada para tirar el balón fuera del embudo de la portería:
+  // se mira a qué costado hay menos rivales en la zona a la que va el despeje.
+  bandaMasLibre(p, dir, avance) {
+    const rivales = this.teams[p.team === 'home' ? 'away' : 'home'];
+    const costado = (y) => {
+      let m = Infinity;
+      for (const r of rivales) {
+        if (r.isGK) continue;
+        m = Math.min(m, Math.hypot(r.x - (p.x + dir * avance), r.y - y));
+      }
+      return m;
+    };
+    const arriba = costado(3.5);
+    const abajo = costado(W - 3.5);
+    return arriba >= abajo ? 3.5 : W - 3.5;   // un 3.5 es pegado a la banda
+  }
+
+  // Un rechace de portero: no la atrapa, la manda en diagonal hacia la banda con
+  // un poco de altura. Nunca recta al centro, que es donde espera el delantero.
+  keeperParry(gk) {
+    const b = this.ball;
+    const dir = gk.team === 'home' ? 1 : -1;
+    const yBand = this.bandaMasLibre(gk, dir, 22);
+    const fuerza = clamp(b.speed * 0.55, 9, 17);
+    const dx = dir * 22;
+    const dy = yBand - b.y;
+    const len = Math.hypot(dx, dy) || 1;
+    b.vx = (dx / len) * fuerza;
+    b.vy = (dy / len) * fuerza;
+    b.vz = 4.2;
+    b.speed = fuerza;
+    b.curva = 0;
+    b.z = Math.max(b.z, 0.35);
+    b.owner = null;
+    b.lastTouch = gk;
+    gk.kickCooldown = CFG.player.kickCooldown;
+    this.audio.save();
+    this.testLog.saves += 1;
   }
 
   // the ball is nudged along in front of the player carrying it
@@ -746,12 +812,16 @@ export class Game {
   keeperClear(gk) {
     const dir = gk.team === 'home' ? 1 : -1;
     const mate = this.bestPassTarget(gk, null);
-    if (mate) {
+    // Sólo se la deja a un compañero que esté abierto en la banda; si el pase
+    // más cercano es por el medio, se despeja en diagonal a la banda más libre.
+    // Así el balón nunca sale recto a los pies del delantero rival.
+    if (mate && Math.abs(mate.y - HALF_W) > W * 0.22) {
       this.ball.owner = null;
       this.kickFrom(gk, mate.x, mate.y, 'pass', 0.85);
     } else {
+      const yBand = this.bandaMasLibre(gk, dir, 34);
       this.ball.owner = null;
-      this.kickFrom(gk, gk.x + dir * 40, clamp(gk.y, 4, W - 4), 'cross', 0.8);
+      this.kickFrom(gk, clamp(gk.x + dir * 34, 3, L - 3), yBand, 'cross', 0.85);
     }
   }
 
@@ -924,6 +994,16 @@ export class Game {
     this.timer = CFG.match.goalCelebration;
     this.ball.inGoal = team === 'home' ? 'right' : 'left';
     const autor = this.ball.lastTouch && this.ball.lastTouch.team === team ? this.ball.lastTouch.name : '';
+    // El autor de verdad del gol queda apuntado con su id de plantilla, que es
+    // lo que suma en la tabla de goleadores de la liga o de la Champions.
+    if (this.ball.lastTouch && this.ball.lastTouch.team === team) {
+      if (!Array.isArray(this.anotadores)) this.anotadores = [];
+      this.anotadores.push({
+        team,
+        id: this.ball.lastTouch.squadId || '',
+        name: this.ball.lastTouch.name || ''
+      });
+    }
     this.hud.showGoal(team, autor);
     if (this.coach) this.coach.reaccionar(team === this.userTeam);
     this.audio.goalRoar();

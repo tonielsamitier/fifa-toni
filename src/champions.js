@@ -8,7 +8,7 @@
 //  "champions"), de modo que un solo guardado conserva liga y Champions.
 // ---------------------------------------------------------------------------
 import { equipoPorId } from './ligasEquipos.js';
-import { campeonesDe, marcadorSimulado, anotarGoles } from './temporada.js';
+import { campeonesDe, marcadorSimulado, anotarGoles, anotarGolesExactos } from './temporada.js';
 
 export const CLAVE_CHAMPIONS = 'fifaToni.champions.v1';
 
@@ -122,8 +122,10 @@ export function penalesSimulados(azar = Math.random) {
 }
 
 // Cierra un cruce: apunta los goles de los dos equipos a sus goleadores y
-// decide quién pasa (los penaltis sólo cuentan si hubo empate).
-export function cerrarCruce(champ, tie, pa, pb, azar = Math.random) {
+// decide quién pasa (los penaltis sólo cuentan si hubo empate). `detalle` es
+// opcional: { a: [ids], b: [ids] } con los jugadores que marcaron en el cruce
+// jugado de verdad, para que la tabla de goleadores los sume a ellos.
+export function cerrarCruce(champ, tie, pa, pb, azar = Math.random, detalle = null) {
   if (!tie) return null;
   tie.pa = pa | 0;
   tie.pb = pb | 0;
@@ -135,8 +137,13 @@ export function cerrarCruce(champ, tie, pa, pb, azar = Math.random) {
     tie.pen = false;
     tie.ganador = tie.gl > tie.gv ? tie.a : tie.b;
   }
-  anotarGoles(champ.goleadores, tie.a, tie.gl, azar);
-  anotarGoles(champ.goleadores, tie.b, tie.gv, azar);
+  if (detalle) {
+    anotarGolesExactos(champ.goleadores, tie.a, detalle.a, azar, tie.gl);
+    anotarGolesExactos(champ.goleadores, tie.b, detalle.b, azar, tie.gv);
+  } else {
+    anotarGoles(champ.goleadores, tie.a, tie.gl, azar);
+    anotarGoles(champ.goleadores, tie.b, tie.gv, azar);
+  }
   return tie;
 }
 

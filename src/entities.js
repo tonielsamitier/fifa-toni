@@ -123,6 +123,9 @@ export class Player {
     this.slot = opts.slot;             // { x, y } formation fraction
     this.kit = opts.kit;
     this.name = opts.name || '';
+    // El id del jugador en la plantilla del club, para poder apuntarle el gol
+    // en la tabla de goleadores de la liga o de la Champions.
+    this.squadId = opts.squadId || '';
     // El nivel (50 normal, 75 bueno, 90 muy bueno, 100 estrella): mueve un poco
     // la velocidad y lo fino que sale el pase o el tiro.
     this.nivel = opts.nivel || 75;
