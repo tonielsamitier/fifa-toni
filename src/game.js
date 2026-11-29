@@ -19,6 +19,27 @@ const MOUTH_Y1 = HALF_W + CFG.pitch.goalWidth / 2;
 
 const NUMBERS = [1, 4, 5, 8, 6, 9, 11];
 
+// ---------------------------------------------------------------------------
+//  La ventaja del míster. Todo lo que hace el partido más divertido y más de
+//  tu lado vive aquí, junto, para poder retocarlo de un vistazo: son sólo
+//  multiplicadores sobre los números de CFG, así que los partidos simulados de
+//  la liga (que no pasan por este motor) no cambian ni un gol.
+// ---------------------------------------------------------------------------
+const VENTAJA = {
+  iman: 1.90,          // radio de control de los tuyos (× CFG.ball.trapRadius)
+  imanCerca: 0.06,     // puedes volver a coger el balón casi al instante
+  imanRival: 0.45,     // lo que un rival ocupa cuando el balón vuela (tu chut)
+  suelto: 2.95,        // se te escapa el balón a esta distancia (los demás, 2.4)
+  velocidad: 1.27,     // tu punta con el balón (× walkSpeed): ~35 % más que el que te persigue
+  velocidadSin: 1.32,  // tu punta sin el balón
+  aceleron: 2.6,       // tu aceleración (× CFG.player.accel): giras al instante
+  frenada: 0.018,      // lo que queda de tu velocidad al soltar el stick
+  fuerzaTiro: 0.20,    // potencia extra en tu chut
+  precisionMia: 0.62,  // dispersión de tu chut (×): menos es más puntería
+  rumboMio: 0.75,      // y menos tembleque al elegir el palo
+  porteroRival: 0.80   // lo que llega un portero rival (× su alcance)
+};
+
 export class Game {
   constructor(canvas, input, audio) {
     this.canvas = canvas;
@@ -277,7 +298,10 @@ export class Game {
     // la media del que pega: un 90 o un 100 le da mucho más fuerte a la pelota,
     // un 50 se queda en un tiro flojo (el tope de velocidad lo pone CFG)
     const calidad = nivelFactor(p.nivel);
-    const fuerzaNivel = kind === 'shot' ? 0.84 + 0.30 * calidad : 0.94 + 0.12 * calidad;
+    // tu chut sale con más fuerza que el de un rival de tu mismo nivel: se nota
+    // al pegarle desde la frontal
+    const extraMio = kind === 'shot' && p.team === this.userTeam ? VENTAJA.fuerzaTiro : 0;
+    const fuerzaNivel = kind === 'shot' ? 0.84 + 0.30 * calidad + extraMio : 0.94 + 0.12 * calidad;
     const speed = (specs.minSpeed !== undefined
       ? lerp(specs.minSpeed, specs.maxSpeed, clamp(power, 0, 1))
       : specs.speed) * fuerzaNivel;
@@ -362,14 +386,14 @@ export class Game {
     const calidad = nivelFactor(p.nivel);
     const boca = Math.max(0.9, medio - 0.42);
     let aimY = HALF_W + lado * boca * cercania;
-    aimY += (Math.random() - 0.5) * 2 * (1 - calidad) * 1.25;
+    aimY += (Math.random() - 0.5) * 2 * (1 - calidad) * 1.25 * VENTAJA.rumboMio;
     aimY = clamp(aimY, MOUTH_Y0 - 0.9, MOUTH_Y1 + 0.9);
     // arriba el balón sube al palo alto; abajo va raso al palo bajo
     const lift = lado < 0 ? 1.9 : 0.55;
     const hacia = goal.x > this.ball.x ? 1 : -1;
     const curva = lado * hacia * (0.04 + 0.20 * calidad);
     this.kickFrom(p, goal.x, aimY, 'shot', clamp(power, 0.25, 1), {
-      precision: 1.30 - 0.85 * calidad,
+      precision: (1.30 - 0.85 * calidad) * VENTAJA.precisionMia,
       lift: lift,
       curva: curva
     });
@@ -626,13 +650,17 @@ export class Game {
     const mv = this.input.move();
     const moving = Math.abs(mv.x) > 0.12 || Math.abs(mv.y) > 0.12;
     const onBall = this.ball.owner === p;
-    // El del míster va más suelto que nadie: más punta que el de la IA y una
-    // aceleración mayor, para que se note ágil al correr y al regatear (con el
-    // balón en los pies, algo menos; sin él, un poco más).
-    const topSpeed = onBall ? CFG.player.walkSpeed * 1.16
-      : CFG.player.walkSpeed * (this.ball.owner && this.ball.owner.team !== p.team ? 1.18 : 1.24);
+    // Tú corres bastante más que nadie: un 35 % por encima de lo que corre un
+    // rival, y con una aceleración enorme para que el giro sea inmediato (con
+    // el balón en los pies, algo menos; sin él, un poco más).
+    const topSpeed = onBall ? CFG.player.walkSpeed * VENTAJA.velocidad
+      : CFG.player.walkSpeed * (this.ball.owner && this.ball.owner.team !== p.team
+        ? VENTAJA.velocidadSin : VENTAJA.velocidadSin + 0.04);
     if (moving) {
-      p.seek(p.x + mv.x * 8, p.y + mv.y * 8, dt, topSpeed, CFG.player.accel * 1.55);
+      p.seek(p.x + mv.x * 8, p.y + mv.y * 8, dt, topSpeed, CFG.player.accel * VENTAJA.aceleron);
+    } else if (onBall) {
+      p.vx *= VENTAJA.frenada;
+      p.vy *= VENTAJA.frenada;
     } else {
       p.brake(dt);
     }
@@ -680,7 +708,10 @@ export class Game {
     if (b.owner) {
       const owner = b.owner;
       const dist = Math.hypot(owner.x - b.x, owner.y - b.y);
-      if (dist > 2.4 || b.z > 2.2) {
+      // Al balón de los tuyos se le da algo más de margen: se te queda pegado
+      // al regatear en vez de quedarse atrás al primer toque.
+      const suelto = owner.team === this.userTeam ? VENTAJA.suelto : 2.4;
+      if (dist > suelto || b.z > 2.2) {
         b.owner = null;
       } else {
         this.stickBall(owner, dt);
@@ -689,8 +720,10 @@ export class Game {
           if (opp.team === owner.team) continue;
           const d = Math.hypot(opp.x - owner.x, opp.y - owner.y);
           if (d < CFG.player.tackleRadius && opp.kickCooldown <= 0) {
-            // interceptar mejor o peor según la ventaja del partido
-            if (Math.random() < dt * 1.8 * (opp.intercepcion || 1)) this.tryTackle(opp, owner);
+            // los rivales te entran mucho menos: sólo si se te pegan de verdad
+            // y con tiempo entre una entrada y la siguiente
+            const ritmo = owner.team === this.userTeam ? 0.7 : 1.6;
+            if (Math.random() < dt * ritmo * (opp.intercepcion || 1)) this.tryTackle(opp, owner);
           }
         }
       }
@@ -703,21 +736,34 @@ export class Game {
     let best = null;
     let bestD = Infinity;
     for (const p of this.players) {
-      if (p.kickCooldown > 0.16) continue;
-      let reach = CFG.ball.trapRadius;
+      const mio = p.team === this.userTeam;
+      // el imán: los tuyos controlan el balón desde mucho más lejos y además
+      // casi sin esperar, así que al acercarte con las flechas o el joystick lo
+      // coges en vez de pasar por al lado dejándotelo atrás
+      if (p.kickCooldown > (mio ? VENTAJA.imanCerca : 0.16)) continue;
+      let reach = CFG.ball.trapRadius * (mio ? VENTAJA.iman : 1);
       let alto = 1.35;
       if (p.isGK) {
         const calidadGK = nivelFactor(p.nivel);
-        // 50: 1.30 m de manos; 75: 1.73; 90: 1.98; 100: 2.15
-        reach = CFG.player.keeper.reach + CFG.player.keeper.reachLevel * calidadGK;
+        // 50: 1.30 m de manos; 75: 1.73; 90: 1.98; 100: 2.15 … y un portero
+        // rival llega bastante menos: se le puede marcar
+        const escala = p.team === this.userTeam ? 1 : VENTAJA.porteroRival;
+        reach = (CFG.player.keeper.reach + CFG.player.keeper.reachLevel * calidadGK) * escala;
         // y un 50 no llega a los balones altos, un 100 sí
         alto = CFG.player.keeper.highBase + CFG.player.keeper.highLevel * calidadGK;
         if (b.speed > 16) {
           // un chut potente o por alto se le escapa al que no tiene reflejos
           const dureza = clamp((b.speed - 16) / 34, 0, 1);
           const altura = clamp(b.z / CFG.pitch.goalHeight, 0, 1);
-          reach *= 1 - (0.45 * dureza + 0.25 * altura) * (1 - 0.6 * calidadGK);
+          reach *= 1 - (0.52 * dureza + 0.28 * altura) * (1 - 0.55 * calidadGK);
         }
+      } else if (!mio && b.speed > 13) {
+        // Un balón que vuela (tu chut) sólo lo corta un rival que se lo come:
+        // el radio de bloqueo baja mucho y el disparo sale limpio a puerta.
+        reach *= VENTAJA.imanRival;
+      } else if (mio && b.speed > 17) {
+        // Y tu propio chut no se coge con imán: si no, lo pararía un compañero.
+        reach *= 0.80;
       }
       if (b.z > alto) continue;
       const d = Math.hypot(p.x - b.x, p.y - b.y);

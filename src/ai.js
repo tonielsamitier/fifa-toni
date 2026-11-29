@@ -13,6 +13,27 @@ const L = CFG.pitch.length;
 const W = CFG.pitch.width;
 const HALF_W = W / 2;
 
+// ---------------------------------------------------------------------------
+//  Lo que hace que la IA no sea asfixiante: corre algo menos, marca a una
+//  distancia cómoda en vez de pegarse a tu camiseta, sólo entra al balón con
+//  una entrada clara y de vez en cuando, y su portero no lo para todo.
+// ---------------------------------------------------------------------------
+const CALMA = {
+  ritmo: 0.90,          // los que mantienen la posición y marcan (× speedBase)
+  segundo: 0.90,        // el que cubre el pase
+  acosoTuyo: 0.78,      // el que te persigue cuando llevas el balón
+  acosoSuelto: 0.86,    // y cuando el balón está suelto
+  marcaje: 1.45,        // metros que deja al que lleva el balón (no se pega)
+  entrada: 1.05,        // tiene que estar a este radio (× tackleRadius) para entrar
+  esperaEntrada: 1.15,  // segundos entre una entrada suya y la siguiente
+  esperaEntradaIA: 0.75,// lo mismo cuando el balón es del otro equipo de la IA
+  punteria: 1.45,       // dispersión de su chut (más = menos puntería)
+  potencia: 0.95,       // pega un pelín más flojo
+  animoTiro: 0.72,      // y chuta menos veces de las que podría
+  estiradaPortero: 0.85,// su portero se estira menos
+  reaccionPortero: 1.15 // y tarda algo más en reaccionar
+};
+
 function attackDir(team) {
   return team === 'home' ? 1 : -1;
 }
@@ -99,6 +120,16 @@ function chaseTarget(game, p) {
   // close in, and meet the ball where it is going, not where it was
   const t = clamp(d / Math.max(4, p.speed + 4), 0.05, 0.5);
   const target = ballAt(game, t);
+  // Distancia de marcaje cómoda: con el balón en los pies de un rival se queda a
+  // un paso largo, esperando su entrada, en vez de pegarse a su camiseta.
+  if (b.owner && b.owner.team !== p.team) {
+    const dx = p.x - target.x;
+    const dy = p.y - target.y;
+    const dl = Math.hypot(dx, dy) || 1;
+    if (dl > CALMA.marcaje) {
+      return { x: target.x + (dx / dl) * CALMA.marcaje, y: target.y + (dy / dl) * CALMA.marcaje };
+    }
+  }
   // approach from the goal side so the tackle goes forward
   return { x: target.x, y: target.y };
 }
@@ -113,8 +144,13 @@ function keeperLogic(game, p, team, dir, dt) {
   // llega. 0 es un 50 y 1 un 100.
   const calidad = nivelFactor(p.nivel);
   const K = CFG.player.keeper;
-  const estirada = K.diveReach * (K.diveBase + K.diveLevel * calidad);
-  const reaccion = K.reaction * (K.reactionSlow + (K.reactionFast - K.reactionSlow) * calidad);
+  // Un portero rival no es un muro: se estira menos y tarda más en reaccionar,
+  // así un chut bien puesto de un 75, un 90 o un 100 entra.
+  const escala = team === game.userTeam ? 1 : CALMA.estiradaPortero;
+  const estirada = K.diveReach * (K.diveBase + K.diveLevel * calidad) * escala;
+  const reaccion = K.reaction
+    * (K.reactionSlow + (K.reactionFast - K.reactionSlow) * calidad)
+    * (team === game.userTeam ? 1 : CALMA.reaccionPortero);
 
   if (p.diveTimer > 0) {
     // committed to the dive: slide the extra reach sideways
@@ -136,8 +172,9 @@ function keeperLogic(game, p, team, dir, dt) {
       const crossingY = b.y + b.vy * t;
       const dy = crossingY - p.y;
       // solo se tira a por lo que cree que puede alcanzar: un 50 se queda
-      // clavado en los tiros cruzados, un 90 llega a casi todos
-      const alcance = estirada * 0.75 + 0.55;
+      // clavado en los tiros cruzados, un 90 llega a casi todos — pero un
+      // portero rival llega a menos, que si no parece invencible
+      const alcance = estirada * 0.62 + 0.40;
       if (Math.abs(dy) > 0.55 && Math.abs(dy) < alcance) {
         p.startDive(dy > 0 ? 1 : -1, 0.15 * dir, Math.sign(dy));
         p.reactTimer = 0;
@@ -194,16 +231,17 @@ function carrierDecision(game, p, team, dir, opp) {
   const laneAngle = Math.abs(Math.atan2(goal.y - p.y, goal.x - p.x));
   const clearShot = Math.abs(goal.y - p.y) < 16 && dGoal < CFG.player.shotRange;
 
-  if (clearShot && (!pressurised || marker.dist < 3.2) && Math.random() < 0.85) {
-    const power = clamp(0.42 + (1 - dGoal / CFG.player.shotRange) * 0.58, 0.35, 1);
+  if (clearShot && (!pressurised || marker.dist < 3.2) && Math.random() < CALMA.animoTiro) {
+    const power = clamp(0.42 + (1 - dGoal / CFG.player.shotRange) * 0.58, 0.35, 1) * CALMA.potencia;
     // los delanteros también buscan el palo: cuanto mejor es su media, más
-    // cerca de la escuadra chutan, y el portero tiene que estirarse
+    // cerca de la escuadra chutan, y el portero tiene que estirarse … pero con
+    // más tembleque que tú, que no te marquen en cada llegada
     const calidad = nivelFactor(p.nivel);
     const lado = Math.random() < 0.5 ? -1 : 1;
     const boca = Math.max(1.2, CFG.pitch.goalWidth / 2 - 0.5);
     const donde = HALF_W + lado * boca * (0.35 + 0.5 * calidad + Math.random() * 0.25);
     game.kickFrom(p, goal.x, donde, 'shot', power, {
-      precision: 1.25 - 0.8 * calidad,
+      precision: CALMA.punteria - 0.75 * calidad,
       lift: lado < 0 ? 1.6 : 0.7
     });
     return;
@@ -268,7 +306,7 @@ export function updateAI(game, dt) {
       if (p.isUser) continue;                    // the person steers this one
       if (p.isGK) { keeperLogic(game, p, team, dir, dt); continue; }
 
-      const speedBase = (CFG.player.walkSpeed) * CFG.player.aiSpeedFactor;
+      const speedBase = (CFG.player.walkSpeed) * CFG.player.aiSpeedFactor * CALMA.ritmo;
 
       if (hasBall && carrier === p) {
         carrierDecision(game, p, team, dir, opp);
@@ -288,15 +326,18 @@ export function updateAI(game, dt) {
 
       if (p === chaser) {
         const t = chaseTarget(game, p);
-        // Menos asfixia: el que persigue ya no es más rápido que el que lleva el
-        // balón, y si el balón es del míster persigue todavía más blando, para
-        // que dé tiempo a levantar la cabeza y pensar el pase.
-        const acoso = carrier && carrier.esMio ? 0.80 : 0.92;
+        // Menos asfixia: el que persigue no es más rápido que tú y, con el
+        // balón en tus pies, persigue todavía más blando, para que dé tiempo a
+        // levantar la cabeza y pensar el pase.
+        const acoso = carrier && carrier.team === game.userTeam ? CALMA.acosoTuyo : CALMA.acosoSuelto;
         p.seek(t.x, t.y, dt, CFG.player.sprintSpeed * CFG.player.aiSpeedFactor * acoso);
-        // a challenge when close enough: the game resolves it
+        // Y sólo entra al balón con una entrada clara, de cerca y esperando su
+        // turno: nada de quitártelo al mínimo roce.
         if (b.owner && b.owner.team !== team) {
+          p.entradaCool = Math.max(0, (p.entradaCool || 0) - dt);
           const d = Math.hypot(b.owner.x - p.x, b.owner.y - p.y);
-          if (d < CFG.player.tackleRadius * 1.5 && p.kickCooldown <= 0) {
+          if (d < CFG.player.tackleRadius * CALMA.entrada && p.kickCooldown <= 0 && p.entradaCool <= 0) {
+            p.entradaCool = b.owner.team === game.userTeam ? CALMA.esperaEntrada : CALMA.esperaEntradaIA;
             game.tryTackle(p, b.owner);
           }
         }
@@ -308,18 +349,28 @@ export function updateAI(game, dt) {
         const t = chaseTarget(game, p);
         const ownGoalX = dir > 0 ? 0 : L;
         const gx = (t.x + ownGoalX) / 2;
-        p.seek(gx, clamp(t.y, 2.5, W - 2.5), dt, speedBase * 1.0);
+        p.seek(gx, clamp(t.y, 2.5, W - 2.5), dt, speedBase * CALMA.segundo);
         continue;
       }
 
-      // hold shape, and mark the nearest opponent when they are close by
+      // hold shape, and mark the nearest opponent when they are close by, pero
+      // sin pegarse: se queda a un par de metros del que lleva el balón
       const t = slotTarget(game, p, team, dir, shape, b);
       const mark = nearestOf(opp, p.x, p.y);
       if (mark.player && mark.dist < 12 && Math.abs(mark.player.x - p.x) < 10) {
         t.x = (t.x + mark.player.x * 0.65) / 1.65;
         t.y = clamp((t.y + mark.player.y * 0.7) / 1.7, 2.5, W - 2.5);
       }
-      p.seek(t.x, t.y, dt, speedBase * 0.94);
+      if (carrier && carrier.team === game.userTeam) {
+        const dx = t.x - carrier.x;
+        const dy = t.y - carrier.y;
+        const dl = Math.hypot(dx, dy) || 1;
+        if (dl < 2.2) {
+          t.x = carrier.x + (dx / dl) * 2.2;
+          t.y = carrier.y + (dy / dl) * 2.2;
+        }
+      }
+      p.seek(t.x, t.y, dt, speedBase * CALMA.ritmo);
     }
   }
 }
