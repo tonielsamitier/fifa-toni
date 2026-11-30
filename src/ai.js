@@ -14,26 +14,26 @@ const W = CFG.pitch.width;
 const HALF_W = W / 2;
 
 // ---------------------------------------------------------------------------
-//  Lo que hace que la IA no sea asfixiante: corre algo menos, marca a una
-//  distancia cómoda en vez de pegarse a tu camiseta, sólo entra al balón con
-//  una entrada clara y de vez en cuando, y su portero no lo para todo.
+//  El rival juega como un equipo grande (el Bayern de referencia): disputa
+//  cada balón, no deja que te quedes parado con la pelota y siempre va hacia
+//  tu portería. Lo que no hace es ser un imán: sólo entra cuando llega, y tú
+//  sigues siendo más rápido con el balón en los pies.
 // ---------------------------------------------------------------------------
 const CALMA = {
-  ritmo: 0.90,          // los que mantienen la posición y marcan (× speedBase)
-  segundo: 0.90,        // el que cubre el pase
-  acosoTuyo: 0.78,      // el que te persigue cuando llevas el balón
-  acosoSuelto: 0.86,    // y cuando el balón está suelto
-  marcaje: 1.45,        // metros que deja al que lleva el balón (no se pega)
-  entrada: 1.05,        // tiene que estar a este radio (× tackleRadius) para entrar
-  esperaEntrada: 1.15,  // segundos entre una entrada suya y la siguiente
-  esperaEntradaIA: 0.75,// lo mismo cuando el balón es del otro equipo de la IA
-  punteria: 1.15,       // dispersión de su chut (más = menos puntería)
-  pase: 0.95,           // dispersión de su pase con una media de 50 (×)
-  paseNivel: 0.55,      // y cuánto la mejora cada punto de media (un 100 baja a 0.40)
-  potencia: 0.95,       // pega un pelín más flojo
-  animoTiro: 0.80,      // y chuta casi siempre que puede
-  estiradaPortero: 0.85,// su portero se estira menos
-  reaccionPortero: 1.15 // y tarda algo más en reaccionar
+  ritmo: 0.96,          // los que mantienen la posición y marcan (× speedBase)
+  segundo: 0.94,        // el que cubre el pase
+  acosoTuyo: 0.92,      // el que te persigue cuando llevas el balón
+  acosoSuelto: 0.95,    // y cuando el balón está suelto
+  marcaje: 1.25,        // metros que deja al que lleva el balón el que no va a por él
+  marcajeCerca: 0.55,   // el que va al balón sí llega hasta aquí: disputa real
+  entrada: 1.30,        // tiene que estar a este radio (× tackleRadius) para entrar
+  punteria: 0.95,       // dispersión de su chut (más = menos puntería)
+  pase: 0.88,           // dispersión de su pase con una media de 50 (×)
+  paseNivel: 0.48,      // y cuánto la mejora cada punto de media (un 100 baja a 0.40)
+  potencia: 1.02,       // pega casi tan fuerte como tú
+  animoTiro: 0.92,      // y chuta casi siempre que puede
+  estiradaPortero: 0.92,// su portero se estira un poco menos
+  reaccionPortero: 1.05 // y tarda algo más en reaccionar
 };
 
 function attackDir(team) {
@@ -116,20 +116,22 @@ function supportTarget(game, p, team, dir, opp, carrier) {
   return { x: clamp(base.x, 1.5, L - 1.5), y: clamp(base.y, 2.2, W - 2.2) };
 }
 
-function chaseTarget(game, p) {
+function chaseTarget(game, p, cerca) {
   const b = game.ball;
   const d = Math.hypot(b.x - p.x, b.y - p.y);
   // close in, and meet the ball where it is going, not where it was
   const t = clamp(d / Math.max(4, p.speed + 4), 0.05, 0.5);
   const target = ballAt(game, t);
-  // Distancia de marcaje cómoda: con el balón en los pies de un rival se queda a
-  // un paso largo, esperando su entrada, en vez de pegarse a su camiseta.
+  // Distancia de marcaje: el que va realmente al balón llega hasta el cuerpo
+  // del que lo lleva (si no, no había manera de que te quitaran la pelota
+  // estando parado); el que cubre el pase se queda a un paso largo.
   if (b.owner && b.owner.team !== p.team) {
+    const cercaM = cerca ? CALMA.marcajeCerca : CALMA.marcaje;
     const dx = p.x - target.x;
     const dy = p.y - target.y;
     const dl = Math.hypot(dx, dy) || 1;
-    if (dl > CALMA.marcaje) {
-      return { x: target.x + (dx / dl) * CALMA.marcaje, y: target.y + (dy / dl) * CALMA.marcaje };
+    if (dl > cercaM) {
+      return { x: target.x + (dx / dl) * cercaM, y: target.y + (dy / dl) * cercaM };
     }
   }
   // approach from the goal side so the tackle goes forward
@@ -207,6 +209,14 @@ function pickPass(game, p, team, dir, opp) {
     const space = clamp(marker.dist, 0, 14);
     const progress = dir > 0 ? (mate.x - p.x) : (p.x - mate.x);
     let score = progress * 0.9 + space * 1.1 - d * 0.12;
+    // Mentalidad ofensiva del rival: busca el pase vertical al delantero y en
+    // campo rival no pasa hacia atrás. Si sólo tiene un pase retrasado, se
+    // queda el balón y sigue conduciendo hacia tu portería.
+    if (team !== game.userTeam) {
+      if (mate.role === 'FWD') score += 2.5;
+      const enCampoRival = dir > 0 ? p.x > L * 0.5 : p.x < L * 0.5;
+      if (enCampoRival && progress < -2) score -= 40;
+    }
     // avoid passing across the face of your own goal
     const ownGoalX = dir > 0 ? 0 : L;
     if (Math.abs(mate.x - ownGoalX) < 12 && Math.abs(p.x - ownGoalX) < 18) score -= 6;
@@ -344,19 +354,18 @@ export function updateAI(game, dt) {
       }
 
       if (p === chaser) {
-        const t = chaseTarget(game, p);
+        const t = chaseTarget(game, p, true);
         // Menos asfixia: el que persigue no es más rápido que tú y, con el
         // balón en tus pies, persigue todavía más blando, para que dé tiempo a
         // levantar la cabeza y pensar el pase.
         const acoso = (carrier && carrier.team === game.userTeam ? CALMA.acosoTuyo : CALMA.acosoSuelto) * (p.acoso || 1);
         p.seek(t.x, t.y, dt, CFG.player.sprintSpeed * CFG.player.aiSpeedFactor * acoso);
-        // Y sólo entra al balón con una entrada clara, de cerca y esperando su
-        // turno: nada de quitártelo al mínimo roce.
+        // Mismo rasero que tú para robarte el balón: entra si llega (1,3 veces
+        // tackleRadius) y si ya le pasó el enfriamiento, que es el mismo para
+        // los dos equipos (lo pone game.tryTackle).
         if (b.owner && b.owner.team !== team) {
-          p.entradaCool = Math.max(0, (p.entradaCool || 0) - dt);
           const d = Math.hypot(b.owner.x - p.x, b.owner.y - p.y);
-          if (d < CFG.player.tackleRadius * CALMA.entrada && p.kickCooldown <= 0 && p.entradaCool <= 0) {
-            p.entradaCool = b.owner.team === game.userTeam ? CALMA.esperaEntrada : CALMA.esperaEntradaIA;
+          if (d < CFG.player.tackleRadius * CALMA.entrada && p.kickCooldown <= 0) {
             game.tryTackle(p, b.owner);
           }
         }

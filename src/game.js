@@ -26,10 +26,9 @@ const NUMBERS = [1, 4, 5, 8, 6, 9, 11];
 //  la liga (que no pasan por este motor) no cambian ni un gol.
 // ---------------------------------------------------------------------------
 const VENTAJA = {
-  iman: 1.90,          // radio de control de los tuyos (× CFG.ball.trapRadius)
-  imanCerca: 0.06,     // puedes volver a coger el balón casi al instante
-  imanRival: 0.45,     // lo que un rival ocupa cuando el balón vuela (tu chut)
-  suelto: 2.95,        // se te escapa el balón a esta distancia (los demás, 2.4)
+  // Posesión y robo ya no viven aquí: el balón se coge, se retiene y se roba
+  // con las mismas reglas para tu equipo y para el rival (ver updatePossession
+  // y tryTackle). Lo que queda es sólo movilidad y puntería.
   velocidad: 1.27,     // tu punta con el balón (× walkSpeed): ~35 % más que el que te persigue
   velocidadSin: 1.32,  // tu punta sin el balón
   aceleron: 2.6,       // tu aceleración (× CFG.player.accel): giras al instante
@@ -180,6 +179,12 @@ export class Game {
     } else if (dif > 40) {
       casa = { ritmo: 1.09, punteria: 1.24, intercepcion: 1.34, acoso: 1.06 };
     }
+    // Con un rival de Potencial Total igual o mayor el partido es un partidazo:
+    // reacciona antes, pasa mejor y dispara más fuerte (un 15 % más). Si ya
+    // está 20 puntos por encima mandan los tramos de arriba y no se suma dos veces.
+    if (hayDatos && suyo >= mio && dif >= -20) {
+      fuera = { ritmo: 1.15, punteria: 1.15, intercepcion: 1.15, acoso: 1.12, empuje: 1.15 };
+    }
     this.ventaja = dif > 20 ? 'aFavor' : dif < -20 ? 'enContra' : 'parejo';
 
     const poner = (team, f) => {
@@ -188,6 +193,7 @@ export class Game {
         p.punteria = f.punteria;
         p.intercepcion = f.intercepcion;
         p.acoso = f.acoso;
+        p.empuje = f.empuje;
       }
     };
     poner(this.userTeam || 'home', casa);
@@ -310,7 +316,10 @@ export class Game {
     // tu chut sale con más fuerza que el de un rival de tu mismo nivel: se nota
     // al pegarle desde la frontal
     const extraMio = kind === 'shot' && p.team === this.userTeam ? VENTAJA.fuerzaTiro : 0;
-    const fuerzaNivel = kind === 'shot' ? 0.84 + 0.30 * calidad + extraMio : 0.94 + 0.12 * calidad;
+    // y el rival con tanto o más Potencial Total pega un 15 % más fuerte
+    const fuerzaNivel = kind === 'shot'
+      ? (0.84 + 0.30 * calidad + extraMio) * (p.empuje || 1)
+      : 0.94 + 0.12 * calidad;
     const speed = (specs.minSpeed !== undefined
       ? lerp(specs.minSpeed, specs.maxSpeed, clamp(power, 0, 1))
       : specs.speed) * fuerzaNivel;
@@ -457,7 +466,7 @@ export class Game {
     const carrier = this.ball.owner;
     if (p && carrier && carrier.team !== p.team) {
       const d = Math.hypot(p.x - carrier.x, p.y - carrier.y);
-      if (d <= CFG.player.tackleRadius * 2.4) {
+      if (d <= CFG.player.tackleRadius * 1.3) {
         this.tryTackle(p, carrier);
         return;
       }
@@ -468,20 +477,18 @@ export class Game {
   tryTackle(defender, carrier) {
     if (!carrier || carrier.team === defender.team) return;
     const d = Math.hypot(defender.x - carrier.x, defender.y - carrier.y);
-    if (d > CFG.player.tackleRadius * 1.6) return;
+    // Misma distancia de contacto para él que para ti: 1,3 veces tackleRadius
+    // (antes la tuya llegaba a 1,6 y la del rival a 1,3).
+    if (d > CFG.player.tackleRadius * 1.3) return;
+    // Y el mismo enfriamiento de robo para los dos: el que fija CFG.
     if (defender.kickCooldown > 0) return;
     defender.kickCooldown = CFG.player.kickCooldown;
     this.testLog.tackles += 1;
-    // El choque se decide por nivel: el que tiene más media gana la mayoría de
-    // las veces (un 100 contra un 50 se lleva casi todas), el que lleva el
-    // balón aguanta un poco más de pie y, cuando el que entra es el jugador y
-    // no la IA, tiene ventaja. Así se puede disputar y robar de verdad.
+    // El choque se decide sólo por nivel: el que tiene más media gana la
+    // mayoría de las veces. Ninguno de los dos equipos lleva bonus.
     const nivelDef = defender.nivel || 75;
     const nivelDue = carrier.nivel || 75;
     let gana = 0.5 + (nivelDef - nivelDue) / 70;
-    // el míster gana más choques que la IA; el que lleva el balón, además, lo
-    // protege un poco (ese margen ya está en la probabilidad de no robar)
-    if (defender.esMio) gana += 0.18;
     if (Math.random() < clamp(gana, 0.10, 0.92)) {
       this.ball.owner = defender;
       this.ball.lastTouch = defender;
@@ -725,10 +732,9 @@ export class Game {
     if (b.owner) {
       const owner = b.owner;
       const dist = Math.hypot(owner.x - b.x, owner.y - b.y);
-      // Al balón de los tuyos se le da algo más de margen: se te queda pegado
-      // al regatear en vez de quedarse atrás al primer toque.
-      const suelto = owner.team === this.userTeam ? VENTAJA.suelto : 2.4;
-      if (dist > suelto || b.z > 2.2) {
+      // El mismo margen para cualquiera que lleve el balón: si se aleja más de
+      // 2,4 m de él (o el balón sube de 2,2 m), lo suelta.
+      if (dist > 2.4 || b.z > 2.2) {
         b.owner = null;
       } else {
         this.stickBall(owner, dt);
@@ -737,9 +743,14 @@ export class Game {
           if (opp.team === owner.team) continue;
           const d = Math.hypot(opp.x - owner.x, opp.y - owner.y);
           if (d < CFG.player.tackleRadius && opp.kickCooldown <= 0) {
-            // los rivales te entran mucho menos: sólo si se te pegan de verdad
-            // y con tiempo entre una entrada y la siguiente
-            const ritmo = owner.team === this.userTeam ? 0.7 : 1.6;
+            // La misma disputa para el balón de cualquiera: si el que lo lleva
+            // está parado o entra de frente contra el defensa, se lo quitan; si
+            // va regateando y se lo lleva lejos, no. Tu velocidad no se toca.
+            let ritmo = 1.7;
+            const parado = (owner.speed || 0) < 2.4;
+            const deFrente = (owner.vx * (opp.x - owner.x) + owner.vy * (opp.y - owner.y)) > 0;
+            if (parado) ritmo = 2.8;
+            else if (deFrente) ritmo = 1.9;
             if (Math.random() < dt * ritmo * (opp.intercepcion || 1)) this.tryTackle(opp, owner);
           }
         }
@@ -753,12 +764,10 @@ export class Game {
     let best = null;
     let bestD = Infinity;
     for (const p of this.players) {
-      const mio = p.team === this.userTeam;
-      // el imán: los tuyos controlan el balón desde mucho más lejos y además
-      // casi sin esperar, así que al acercarte con las flechas o el joystick lo
-      // coges en vez de pasar por al lado dejándotelo atrás
-      if (p.kickCooldown > (mio ? VENTAJA.imanCerca : 0.16)) continue;
-      let reach = CFG.ball.trapRadius * (mio ? VENTAJA.iman : 1);
+      // Un solo rasero para los dos equipos: cualquiera controla el balón desde
+      // CFG.ball.trapRadius y con el mismo enfriamiento. Ya no hay imán.
+      if (p.kickCooldown > 0.16) continue;
+      let reach = CFG.ball.trapRadius;
       let alto = 1.35;
       if (p.isGK) {
         const calidadGK = nivelFactor(p.nivel);
@@ -780,12 +789,9 @@ export class Game {
           // se llevaba balones que pasaban a un metro y medio de él.
           reach = Math.min(reach, 0.90 + 0.35 * calidadGK);
         }
-      } else if (!mio && b.speed > 13) {
-        // Un balón que vuela (tu chut) sólo lo corta un rival que se lo come:
-        // el radio de bloqueo baja mucho y el disparo sale limpio a puerta.
-        reach *= VENTAJA.imanRival;
-      } else if (mio && b.speed > 17) {
-        // Y tu propio chut no se coge con imán: si no, lo pararía un compañero.
+      } else if (b.speed > 14) {
+        // Un balón que vuela no se coge con imán, ni el tuyo ni el suyo: sólo
+        // lo controla quien se lo come.
         reach *= 0.80;
       }
       if (b.z > alto) continue;

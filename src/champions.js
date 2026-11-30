@@ -203,6 +203,11 @@ export function clubesVivos(champ) {
     });
     return ids.filter((id, i) => ids.indexOf(id) === i);
   }
+  // La ronda actual puede estar vacía: al pasar de ronda el cuadro de la
+  // siguiente se crea sin cruces. En ese momento los que siguen vivos son los
+  // ganadores de la ronda que se acaba de jugar, no una lista vacía (que era
+  // lo que dejaba al míster que había ganado con el cartel de eliminado).
+  if (!(champ.cuadro[ronda] || []).length && ronda > 0) return ganadoresDe(champ, ronda - 1);
   return ganadoresDe(champ, ronda);
 }
 

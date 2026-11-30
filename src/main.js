@@ -3379,10 +3379,18 @@ function seguirTrasRonda() {
     showChampStep('campeon');
     return;
   }
+  // Primero se cierra la ronda entera: los cruces que falten se simulan para
+  // que la lista de ganadores esté escrita. Sólo después se mira si el míster
+  // sigue dentro, y así quien acaba de ganar su eliminatoria (en el tiempo
+  // reglamentario o por penaltis) nunca ve el cartel de "Has sido eliminado".
+  simularRonda(champ, ronda, Math.random);
+  const mia = cruceDe(champ, champ.club, ronda);
+  const gane = !!(mia && mia.tie && mia.tie.ganador === champ.club);
   champ.ronda = ronda + 1;
   champ.cuadro[champ.ronda] = [];
   guardarTemporada(temporada);
-  if (!estaVivo(champ, champ.club)) {
+  // El cartel de eliminado, sólo si de verdad perdió su partido.
+  if (!gane && !estaVivo(champ, champ.club)) {
     mostrarEliminado(ronda);
     return;
   }
