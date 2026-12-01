@@ -16,14 +16,19 @@ const HALF_W = W / 2;
 // ---------------------------------------------------------------------------
 //  El rival juega como un equipo grande (el Bayern de referencia): disputa
 //  cada balón, no deja que te quedes parado con la pelota y siempre va hacia
-//  tu portería. Lo que no hace es ser un imán: sólo entra cuando llega, y tú
-//  sigues siendo más rápido con el balón en los pies.
+//  tu portería. Lo que no hace es ser un imán: sólo entra cuando llega, y
+//  corre lo mismo que tú, ni un paso más ni un paso menos (ver RITMO).
 // ---------------------------------------------------------------------------
+// La velocidad del partido: la misma punta para los dos equipos, la de tu
+// jugador (los multiplicadores de VENTAJA en src/game.js). No depende del
+// Potencial Total del rival ni del nivel de cada futbolista: todos corren igual.
+const RITMO = {
+  conBalon: 1.27,       // con el balón en los pies (× walkSpeed)
+  sinBalon: 1.32,       // sin él, persiguiendo el balón del rival
+  deApoyo: 1.36         // sin él y sin que el rival lo tenga
+};
+
 const CALMA = {
-  ritmo: 0.96,          // los que mantienen la posición y marcan (× speedBase)
-  segundo: 0.94,        // el que cubre el pase
-  acosoTuyo: 0.92,      // el que te persigue cuando llevas el balón
-  acosoSuelto: 0.95,    // y cuando el balón está suelto
   marcaje: 1.25,        // metros que deja al que lleva el balón el que no va a por él
   marcajeCerca: 0.55,   // el que va al balón sí llega hasta aquí: disputa real
   entrada: 1.30,        // tiene que estar a este radio (× tackleRadius) para entrar
@@ -154,7 +159,8 @@ function keeperLogic(game, p, team, dir, dt) {
   const estirada = K.diveReach * (K.diveBase + K.diveLevel * calidad) * escala;
   const reaccion = K.reaction
     * (K.reactionSlow + (K.reactionFast - K.reactionSlow) * calidad)
-    * (team === game.userTeam ? 1 : CALMA.reaccionPortero);
+    * (team === game.userTeam ? 1 : CALMA.reaccionPortero)
+    / (p.decision || 1);        // el ±10 % del rival: reacciona antes o después
 
   if (p.diveTimer > 0) {
     // committed to the dive: slide the extra reach sideways
@@ -235,7 +241,7 @@ function carrierDecision(game, p, team, dir, opp) {
   if (p.think === undefined) p.think = 0;
   p.think -= game.dt;
   if (p.think > 0) return;
-  p.think = 0.16 + Math.random() * 0.14;
+  p.think = (0.16 + Math.random() * 0.14) / (p.decision || 1);   // el ±10 % del rival: piensa antes o después
 
   if (p.kickCooldown > 0) return;
 
@@ -248,7 +254,7 @@ function carrierDecision(game, p, team, dir, opp) {
   const alcanceTiro = CFG.player.shotRange * (1 + 0.35 * calidadTiro + 0.15 * aprieta);
   const buenAngulo = Math.abs(goal.y - p.y) < 22;
   const enElArea = dGoal < 20;
-  const animo = Math.min(0.97, CALMA.animoTiro + 0.30 * calidadTiro + (enElArea ? 0.12 : 0) + 0.08 * aprieta);
+  const animo = Math.min(0.97, (CALMA.animoTiro + 0.30 * calidadTiro + (enElArea ? 0.12 : 0) + 0.08 * aprieta) * (p.decision || 1));
   const clearShot = buenAngulo && dGoal < alcanceTiro;
 
   if (clearShot && (!pressurised || enElArea || marker.dist < 3.2) && Math.random() < animo) {
@@ -332,34 +338,35 @@ export function updateAI(game, dt) {
       if (p.isUser) continue;                    // the person steers this one
       if (p.isGK) { keeperLogic(game, p, team, dir, dt); continue; }
 
-      const speedBase = (CFG.player.walkSpeed) * CFG.player.aiSpeedFactor * CALMA.ritmo;
+      // El mismo ritmo rápido para los dos equipos, tenga el rival el potencial
+      // que tenga: sin el 0.94 que los frenaba, sin frenos por puesto y sin que
+      // el nivel del futbolista los acelere o los frene (ver RITMO).
+      const conBalon = CFG.player.walkSpeed * RITMO.conBalon;
+      const sinBalon = CFG.player.walkSpeed * (b.owner && b.owner.team !== team ? RITMO.sinBalon : RITMO.deApoyo);
 
       if (hasBall && carrier === p) {
         carrierDecision(game, p, team, dir, opp);
         const tx = p.dribbleX !== undefined ? p.dribbleX : (dir > 0 ? L : 0);
         const ty = p.dribbleY !== undefined ? p.dribbleY : HALF_W;
-        // Un crack conduce más rápido y gira más seco que uno de 50.
+        // Con el balón corre a la misma punta que tú; su nivel sólo le cambia
+        // lo seco que gira, no la velocidad.
         const calidadMano = nivelFactor(p.nivel);
-        p.seek(tx, ty, dt, speedBase * 1.02 * (0.96 + 0.10 * calidadMano),
+        p.seek(tx, ty, dt, conBalon,
           CFG.player.accel * (0.86 + 0.30 * calidadMano));
         continue;
       }
 
       if (hasBall) {
         const t = supportTarget(game, p, team, dir, opp, carrier);
-        const d = Math.hypot(t.x - p.x, t.y - p.y);
-        const hurry = d > 14 ? 1.06 : 0.92;
-        p.seek(t.x, t.y, dt, speedBase * hurry);
+        p.seek(t.x, t.y, dt, sinBalon);
         continue;
       }
 
       if (p === chaser) {
         const t = chaseTarget(game, p, true);
-        // Menos asfixia: el que persigue no es más rápido que tú y, con el
-        // balón en tus pies, persigue todavía más blando, para que dé tiempo a
-        // levantar la cabeza y pensar el pase.
-        const acoso = (carrier && carrier.team === game.userTeam ? CALMA.acosoTuyo : CALMA.acosoSuelto) * (p.acoso || 1);
-        p.seek(t.x, t.y, dt, CFG.player.sprintSpeed * CFG.player.aiSpeedFactor * acoso);
+        // Corre exactamente lo mismo que tú: ni te alcanza por ser más rápido
+        // ni te deja escapar por ir más blando cuando llevas el balón.
+        p.seek(t.x, t.y, dt, sinBalon);
         // Mismo rasero que tú para robarte el balón: entra si llega (1,3 veces
         // tackleRadius) y si ya le pasó el enfriamiento, que es el mismo para
         // los dos equipos (lo pone game.tryTackle).
@@ -377,7 +384,7 @@ export function updateAI(game, dt) {
         const t = chaseTarget(game, p);
         const ownGoalX = dir > 0 ? 0 : L;
         const gx = (t.x + ownGoalX) / 2;
-        p.seek(gx, clamp(t.y, 2.5, W - 2.5), dt, speedBase * CALMA.segundo);
+        p.seek(gx, clamp(t.y, 2.5, W - 2.5), dt, sinBalon);
         continue;
       }
 
@@ -398,7 +405,7 @@ export function updateAI(game, dt) {
           t.y = carrier.y + (dy / dl) * 2.2;
         }
       }
-      p.seek(t.x, t.y, dt, speedBase * CALMA.ritmo);
+      p.seek(t.x, t.y, dt, sinBalon);
     }
   }
 }

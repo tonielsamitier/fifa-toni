@@ -126,8 +126,8 @@ export class Player {
     // El id del jugador en la plantilla del club, para poder apuntarle el gol
     // en la tabla de goleadores de la liga o de la Champions.
     this.squadId = opts.squadId || '';
-    // El nivel (50 normal, 75 bueno, 90 muy bueno, 100 estrella): mueve un poco
-    // la velocidad y lo fino que sale el pase o el tiro.
+    // El nivel (50 normal, 75 bueno, 90 muy bueno, 100 estrella) mueve lo fino
+    // que sale el pase o el tiro; la velocidad es la misma para todos.
     this.nivel = opts.nivel || 75;
     this.number = opts.number;
     this.skin = opts.skin;
@@ -164,11 +164,10 @@ export class Player {
       this.vy *= Math.max(0, 1 - CFG.player.decel * dt);
       return;
     }
-    // Un jugador de nivel 90 o 100 corre un poco más que uno de 50, y el
-    // ritmoExtra del partido (la ventaja de Potencial) lo acelera o lo frena un
-    // poco más. Al jugador que llevas tú se le deja la velocidad que ya tenía.
-    const curva = this.isUser ? 1 : 0.90 + 0.24 * (((this.nivel || 75) - 50) / 50);
-    const ritmo = maxSpeed * curva * (this.ritmoExtra || 1);
+    // Todos corren exactamente a la velocidad que les manda el entrenador: ni
+    // el nivel del futbolista ni el Potencial Total del rival cambian el ritmo.
+    // Los dos equipos corren igual de rápido (ver RITMO en src/ai.js).
+    const ritmo = maxSpeed;
     const desiredX = (dx / d) * ritmo;
     const desiredY = (dy / d) * ritmo;
     const maxDelta = accel * dt;

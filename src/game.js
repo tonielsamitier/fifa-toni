@@ -162,8 +162,8 @@ export class Game {
     const dif = hayDatos ? mio - suyo : 0;
     this.diferenciaPotencial = dif;
 
-    let casa = { ritmo: 1, punteria: 1, intercepcion: 1, acoso: 1 };
-    let fuera = { ritmo: 1, punteria: 1, intercepcion: 1, acoso: 1 };
+    let casa = { ritmo: 1, punteria: 1, intercepcion: 1, acoso: 1, decision: 1 };
+    let fuera = { ritmo: 1, punteria: 1, intercepcion: 1, acoso: 1, decision: 1 };
     if (dif > 20) {
       casa = { ritmo: 1.06, punteria: 1.20, intercepcion: 1.35, acoso: 1.03 };
       fuera = { ritmo: 0.94, punteria: 0.82, intercepcion: 0.85, acoso: 0.95 };
@@ -185,15 +185,27 @@ export class Game {
     if (hayDatos && suyo >= mio && dif >= -20) {
       fuera = { ritmo: 1.15, punteria: 1.15, intercepcion: 1.15, acoso: 1.12, empuje: 1.15 };
     }
+    // El ajuste fino por el rival, sobre sus números de ahora mismo. Si su
+    // Potencial Total es MENOR que el tuyo, reacción, precisión de pase y tiro y
+    // toma de decisiones bajan un 4 % (×0,96); si es IGUAL o MAYOR, bajan un 5 %
+    // (×0,95), que con los tramos de arriba sigue siendo exigente y divertido
+    // sin resultar abusivo. La velocidad no entra aquí: los dos equipos corren
+    // exactamente igual (ver RITMO en src/ai.js), corra el rival que corra.
+    const ajuste = !hayDatos ? 1 : suyo < mio ? 0.96 : 0.95;
+    fuera.intercepcion = (fuera.intercepcion || 1) * ajuste;  // reacción
+    fuera.punteria = (fuera.punteria || 1) * ajuste;          // precisión de pase y de tiro
+    fuera.decision = ajuste;                                  // toma de decisiones
+
     this.ventaja = dif > 20 ? 'aFavor' : dif < -20 ? 'enContra' : 'parejo';
 
     const poner = (team, f) => {
       for (const p of this.teams[team] || []) {
-        p.ritmoExtra = f.ritmo;
+        p.ritmoExtra = f.ritmo;   // ya no cambia la velocidad: los dos equipos corren igual
         p.punteria = f.punteria;
         p.intercepcion = f.intercepcion;
-        p.acoso = f.acoso;
+        p.acoso = f.acoso;        // idem
         p.empuje = f.empuje;
+        p.decision = f.decision || 1;
       }
     };
     poner(this.userTeam || 'home', casa);
@@ -674,9 +686,9 @@ export class Game {
     const mv = this.input.move();
     const moving = Math.abs(mv.x) > 0.12 || Math.abs(mv.y) > 0.12;
     const onBall = this.ball.owner === p;
-    // Tú corres bastante más que nadie: un 35 % por encima de lo que corre un
-    // rival, y con una aceleración enorme para que el giro sea inmediato (con
-    // el balón en los pies, algo menos; sin él, un poco más).
+    // Tu punta es la de todo el mundo (el rival corre lo mismo, ver RITMO en
+    // src/ai.js); lo que sí llevas tú es una aceleración enorme para que el giro
+    // sea inmediato (con el balón en los pies, algo menos rápido; sin él, algo más).
     const topSpeed = onBall ? CFG.player.walkSpeed * VENTAJA.velocidad
       : CFG.player.walkSpeed * (this.ball.owner && this.ball.owner.team !== p.team
         ? VENTAJA.velocidadSin : VENTAJA.velocidadSin + 0.04);
