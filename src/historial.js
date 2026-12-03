@@ -234,8 +234,13 @@ function tarjetaDeTemporada(temporada, abierta) {
   const meta = document.createElement('span');
   meta.className = 'histMeta';
   const club = (temporada.club && temporada.club.nombre) || 'sin club';
+  // Quién dirigió esa campaña, junto al club. Las temporadas guardadas antes de
+  // este campo no lo traen: en esas la línea se queda como estaba.
+  const entrenador = String(temporada.entrenadorNombre || '').trim();
   const fecha = fechaCorta(temporada.fecha);
-  meta.textContent = 'Con el ' + club + (fecha ? ' · ' + fecha : '');
+  meta.textContent = 'Club dirigido: ' + club
+    + (entrenador ? ' — Entrenador: ' + entrenador : '')
+    + (fecha ? ' · ' + fecha : '');
   const titulos = temporada.titulos || {};
   const copas = [];
   if (titulos.champions) copas.push('Campeón de Europa');

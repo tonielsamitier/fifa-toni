@@ -139,6 +139,68 @@ function buildKit(colour, keeperColour, equipo) {
   };
 }
 
+// ------------------------------------- equipación negra del rival si hay lío
+// Dos camisetas se confunden cuando el color primario es el mismo o casi el
+// mismo: rojo contra rojo, blanco contra blanco, dos azules. Se mide cuánto se
+// separan los dos colores canal a canal y, si la diferencia es pequeña, el
+// rival juega de negro para que en el campo se distinga a simple vista quién es
+// de cada equipo. Si no chocan, lleva su camiseta de siempre, con su patrón.
+function rgbDe(hex) {
+  const limpio = String(hex || '').replace('#', '').trim();
+  if (limpio.length === 3) {
+    return {
+      r: parseInt(limpio[0] + limpio[0], 16),
+      g: parseInt(limpio[1] + limpio[1], 16),
+      b: parseInt(limpio[2] + limpio[2], 16)
+    };
+  }
+  if (limpio.length < 6) return null;
+  const r = parseInt(limpio.slice(0, 2), 16);
+  const g = parseInt(limpio.slice(2, 4), 16);
+  const b = parseInt(limpio.slice(4, 6), 16);
+  if (isNaN(r) || isNaN(g) || isNaN(b)) return null;
+  return { r, g, b };
+}
+
+function coloresParecidos(uno, otro) {
+  const a = rgbDe(uno);
+  const b = rgbDe(otro);
+  if (!a || !b) return String(uno || '').toLowerCase() === String(otro || '').toLowerCase();
+  const dr = a.r - b.r;
+  const dg = a.g - b.g;
+  const db = a.b - b.b;
+  // Menos de ~30 puntos por canal: el ojo no los separa a la distancia de juego.
+  return dr * dr + dg * dg + db * db <= 2700;
+}
+
+// La segunda equipación: camiseta negra lisa, con un dorado discreto en los
+// ribetes. Mismas piezas que buildKit, para que el dibujo no eche nada en falta.
+function kitNegro() {
+  return {
+    shirt: '#111111',
+    shirtDark: '#0a0a0a',
+    shirt2: '#3a3f4a',
+    shirt3: null,
+    sleeve: null,
+    patron: 'lisa',
+    detalle: null,
+    banda: null,
+    trim: '#c9a227',
+    shorts: '#151515',
+    socks: '#111111',
+    keeper: '#39d98a'
+  };
+}
+
+// La camiseta del rival para ESTE partido: la suya, salvo que su color primario
+// choque con el del equipo de casa. Se decide antes de dibujar a nadie, así que
+// el cambio vale sólo para el partido y el club sigue con sus colores guardados.
+function kitDeRival(colorCasa, colorRival, equipoRival, colorPortero) {
+  if (coloresParecidos(colorCasa, colorRival)) return kitNegro();
+  const portero = colorPortero || (equipoRival && equipoRival.colorSecundario) || '#ffffff';
+  return buildKit(colorRival, portero, equipoRival);
+}
+
 function crestFor(colour, shapeIndex) {
   const shapes = ['stripe', 'ring', 'chevron', 'dot'];
   return {
@@ -163,8 +225,9 @@ function startGame() {
   const equipoCasa = clubActual();
   const camisetaCasa = equipoCasa ? equipoCasa.colorPrimario : selection.home.colour;
   const homeKit = buildKit(camisetaCasa, '#39d98a', equipoCasa);
-  const awayKit = buildKit(selection.away.colour, '#ffca3a', null);
-  if (homeKit.shirt === awayKit.shirt) awayKit.shirt = shade(awayKit.shirt, 0.25);
+  // Si los dos equipos salieran con el mismo color (o uno casi igual), el rival
+  // se pone la negra y no hay manera de confundirlos.
+  const awayKit = kitDeRival(camisetaCasa, selection.away.colour, null, '#ffca3a');
   game.startMatch({
     homeName: equipoCasa ? equipoCasa.nombre : selection.home.name,
     awayName: selection.away.name,
@@ -2792,10 +2855,14 @@ function lanzarPartidoDeLiga() {
   const rival = equipoPorId(rivalDe(temporada.liga, jornada, equipo.id));
 
   const homeKit = buildKit(equipo.colorPrimario, equipo.colorSecundario || '#39d98a', equipo);
-  const awayKit = rival
-    ? buildKit(rival.colorPrimario, rival.colorSecundario || '#ffffff', rival)
-    : buildKit('#2b6cb0', '#ffca3a', null);
-  if (homeKit.shirt === awayKit.shirt) awayKit.shirt = shade(awayKit.shirt, 0.25);
+  // El rival sale con sus colores y su patrón, salvo que choquen con los tuyos:
+  // entonces se pone la negra de segunda equipación durante este partido.
+  const awayKit = kitDeRival(
+    equipo.colorPrimario,
+    rival ? rival.colorPrimario : '#2b6cb0',
+    rival,
+    rival ? (rival.colorSecundario || '#ffffff') : '#ffca3a'
+  );
 
   const siete = titularesDe(temporada.plantilla);
   game.startMatch({
@@ -3411,8 +3478,13 @@ function lanzarPartidoDeChampions() {
   const rival = equipoPorId(rivalId);
   if (!yo || !rival) return;
   const homeKit = buildKit(yo.colorPrimario, yo.colorSecundario || '#39d98a', yo);
-  const awayKit = buildKit(rival.colorPrimario, rival.colorSecundario || '#ffffff', rival);
-  if (homeKit.shirt === awayKit.shirt) awayKit.shirt = shade(awayKit.shirt, 0.25);
+  // Igual que en Liga: si las dos camisetas se parecen, el rival de negro.
+  const awayKit = kitDeRival(
+    yo.colorPrimario,
+    rival.colorPrimario,
+    rival,
+    rival.colorSecundario || '#ffffff'
+  );
   const siete = titularesDe(temporada.plantilla);
   game.startMatch({
     homeName: yo.nombre,
@@ -4143,6 +4215,11 @@ function fotoDeTemporada(champ) {
       nombre: yo ? yo.nombre : '',
       liga: yo ? yo.liga : (temporada.liga || '')
     },
+    // Quién dirigía al equipo en esa campaña, para que la tarjeta del HISTORIAL
+    // lo pueda decir al lado del club. Es un campo más dentro de la misma
+    // entrada: la clave y el resto de la foto no cambian, y las temporadas ya
+    // guardadas (que no lo traen) se siguen leyendo igual.
+    entrenadorNombre: cleanCoachName((coach && coach.name) || ''),
     campeonDeEuropa: campeonId,
     ligas,
     champions: final,
