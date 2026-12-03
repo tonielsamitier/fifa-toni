@@ -23,6 +23,11 @@ import {
 // El cajón de las temporadas: cada campaña cerrada se guarda para siempre en
 // localStorage y el HISTORIAL del menú la cuenta (src/historial.js).
 import { anotarTemporada, pintarHistorial } from './historial.js';
+// LEYENDAS: el Salón de la Fama (los que se retiran con Balón o Bota de Oro) y
+// los récords históricos de goles, cada uno con su clave nueva de localStorage.
+import {
+  archivarLeyendas, asegurarRecords, anotarRecordsDeTemporada, pintarLeyendas
+} from './leyendas.js';
 // El palmarés de los clubs: las Ligas y las Champions que ha ganado cada uno,
 // acumuladas temporada a temporada (src/palmares.js), y la vitrina en miniatura
 // que las enseña, reutilizando los trofeos oficiales de src/trofeos.js.
@@ -499,6 +504,8 @@ function playIntro() {
 function closePanels() {
   if (signingsPanel) signingsPanel.hidden = true;
   if (historyPanel) historyPanel.hidden = true;
+  const leyendas = document.getElementById('legends');
+  if (leyendas) leyendas.hidden = true;
 }
 
 // FICHAJES and HISTORIAL are provisional pages for now: a card and a VOLVER.
@@ -509,11 +516,29 @@ function showPanel(which) {
   overPanel.hidden = true;
   if (signingsPanel) signingsPanel.hidden = which !== 'signings';
   if (historyPanel) historyPanel.hidden = which !== 'history';
+  const leyendas = document.getElementById('legends');
+  if (leyendas) leyendas.hidden = which !== 'legends';
   if (which === 'signings') renderFichajes();   // el explorador de las 8 ligas
   if (which === 'history') pintarHistorialTemporadas();   // todas las temporadas jugadas
+  if (which === 'legends') pintarLeyendasPantalla();      // el Salón y los récords
   state = 'panel';
   musicPlay();                 // FICHAJES and HISTORIAL keep the menu music going
   audio.ui();
+}
+
+// LEYENDAS: el Salón de la Fama y los récords de goles, tal y como estén ahora
+// mismo en el guardado (las claves nuevas se estrenan con lo ya jugado).
+function pintarLeyendasPantalla() {
+  try {
+    pintarLeyendas({
+      subtitulo: document.getElementById('legendsSubtitulo'),
+      salon: document.getElementById('legendsSalon'),
+      salonVacio: document.getElementById('legendsSalonVacio'),
+      records: document.getElementById('legendsRecords')
+    });
+  } catch (err) {
+    console.warn('LEYENDAS: no se pudo pintar el Salón', err);
+  }
 }
 
 enterBtn?.addEventListener('click', playIntro);
@@ -525,9 +550,12 @@ if (introVideo) {
 }
 document.getElementById('signingsBtn')?.addEventListener('click', () => showPanel('signings'));
 document.getElementById('historyBtn')?.addEventListener('click', () => showPanel('history'));
+document.getElementById('legendsBtn')?.addEventListener('click', () => showPanel('legends'));
 document.getElementById('signingsBack')?.addEventListener('click', () => openMenu());
 document.getElementById('historyBack')?.addEventListener('click', () => openMenu());
 document.getElementById('histVacioBtn')?.addEventListener('click', () => openMenu());
+document.getElementById('legendsBack')?.addEventListener('click', () => openMenu());
+document.getElementById('legendsVolver')?.addEventListener('click', () => openMenu());
 
 // ------------------------------- REINICIAR TODO: el botón discreto del menú
 // Pregunta antes de borrar nada y, si se confirma, vacía todo el guardado del
@@ -3847,6 +3875,12 @@ function pagarPremiosDeTemporada(champ) {
   const paso = avanzarAnoDeJugadores();
   premios.retirados = paso.retirados;
   premios.cumplieron = paso.cumplieron;
+
+  // Los que cuelgan las botas con algún Balón o Bota de Oro pasan al Salón de la
+  // Fama la misma noche del cierre, antes de desaparecer de la plantilla.
+  try {
+    archivarLeyendas(paso.retirados);
+  } catch (err) { /* el Salón es un adorno: el cierre de la temporada sigue igual */ }
   temporada.premios = premios;
   guardarTemporada(temporada);
   // La plantilla guardada de cada club se rehace sin los retirados.
@@ -4245,6 +4279,12 @@ function anotarTemporadaEnHistorial(champ) {
     if (!foto) return;
     if (!foto.sello) foto.sello = 'T' + (temporada.club || 'x') + '-' + Date.now();
     anotarTemporada(foto);
+    // Los récords de goles de LEYENDAS: la Champions, la Bota de Oro y cada una
+    // de las 8 ligas se quedan con su mejor temporada, y sólo cambian cuando una
+    // campaña la supera de verdad. La primera vez la tabla se estrena con las
+    // temporadas que ya estuvieran guardadas.
+    asegurarRecords();
+    anotarRecordsDeTemporada(foto);
     // Y el palmarés: los campeones de las 8 ligas suman una Liga cada uno y el
     // campeón de Europa suma una Champions. `sello` impide contarlo dos veces.
     sumarTitulos({

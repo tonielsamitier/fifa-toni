@@ -67,6 +67,7 @@
       <button id="signingsBtn" class="bigBtn violet">FICHAJES</button>
       <button id="startBtn" class="bigBtn green">EMPEZAR TEMPORADA</button>
       <button id="historyBtn" class="bigBtn blue">HISTORIAL</button>
+      <button id="legendsBtn" class="bigBtn gold">LEYENDAS</button>
       <button id="resetBtn" class="resetBtn" type="button">Reiniciar todo</button>
     </nav>
 
@@ -150,6 +151,39 @@
     </div>
     <div id="histSelector" class="histSelector" hidden></div>
     <div id="histTemporadas" class="histTemporadas" hidden></div>
+  </div>
+</div>
+
+<!-- ------------------ 5b. LEYENDAS: el Salón de la Fama y los récords de goles
+     Two displays, both read from localStorage by src/leyendas.js: the players who
+     hang up their boots after their 8th season with a Balón de Oro or a Bota de
+     Oro (they stay here for ever), and the best single-season goal haul ever, for
+     the Champions, for all the leagues together and for each of the eight leagues.
+     New keys only: salonLeyendas and recordsGoleadores. -->
+<div id="legends" class="screen night thin hist" hidden>
+  <button id="legendsBack" class="coachBack histBack" type="button">‹ Volver al Menú</button>
+  <div class="histWrap">
+    <p class="histKickerGrande">Salón de la Fama</p>
+    <h2 class="histPantallaTitulo">LEYENDAS</h2>
+    <p id="legendsSubtitulo" class="histSubtitulo"></p>
+
+    <section class="leySeccion" aria-label="Salón de la Fama de jugadores retirados">
+      <h3 class="leyTitulo">Salón de la Fama</h3>
+      <p class="leyNota">Los cracks que cuelgan las botas al final de su 8.ª temporada habiendo ganado algún Balón de Oro o alguna Bota de Oro se quedan aquí para siempre.</p>
+      <div id="legendsSalon" class="leySalon" hidden></div>
+      <div id="legendsSalonVacio" class="leyVacio" hidden>
+        <span class="histVacioSello" aria-hidden="true"></span>
+        <p class="leyVacioTexto">Todavía no hay leyendas. Cuando un futbolista se retire al cumplir su 8.ª temporada y haya ganado un Balón o una Bota de Oro, entrará en este Salón con sus trofeos.</p>
+      </div>
+    </section>
+
+    <section class="leySeccion" aria-label="Récords históricos de goles">
+      <h3 class="leyTitulo">Récords históricos de goles</h3>
+      <p class="leyNota">La mejor temporada de la historia en cada competición. El récord sólo cambia cuando alguien marca más goles.</p>
+      <div id="legendsRecords" class="leyRecords"></div>
+    </section>
+
+    <button id="legendsVolver" class="primary" type="button">VOLVER</button>
   </div>
 </div>
 

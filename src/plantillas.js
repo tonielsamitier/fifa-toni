@@ -773,6 +773,9 @@ export function avanzarAnoDeJugadores() {
     seVan.forEach((jugador) => {
       const onceAntes = club.titulares.slice();
       const eraTitular = onceAntes.indexOf(jugador.id) !== -1;
+      // Los trofeos individuales se leen ANTES de borrarlo del club: son los que
+      // deciden si entra en el Salón de la Fama de LEYENDAS.
+      const premios = premiosDe(club, jugador.id);
       quitarDelClub(club, jugador.id);
       club.titulares = completarOnce(todosLosJugadores(clubId, club), club.titulares, jugador.rol);
       const entra = club.titulares.find((id) => onceAntes.indexOf(id) === -1);
@@ -783,6 +786,8 @@ export function avanzarAnoDeJugadores() {
         nombre: jugador.nombre,
         rol: jugador.rol,
         nivel: jugador.nivel,
+        balonesDeOro: premios.balon | 0,
+        botasDeOro: premios.bota | 0,
         eraTitular: eraTitular,
         sustituto: sustituto ? sustituto.nombre : '',
         sustitutoRol: sustituto ? sustituto.rol : jugador.rol

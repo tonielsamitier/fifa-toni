@@ -2991,5 +2991,220 @@ canvas.trofeoMini { display: block; flex: 0 0 auto; }
 .resetNo:focus-visible { background: rgba(255, 255, 255, 0.14); }
 .resetNo:active { transform: translateY(1px); }
 
+/* ===================== LEYENDAS: el Salón de la Fama y los récords ========
+   The menu's fourth button. Same screen as HISTORIAL: the stadium photo
+   (icons/fondo.png) from `.screen.night`, the two dark veils and one column that
+   scrolls. Two displays live here, both built by src/leyendas.js from two NEW
+   localStorage keys: `salonLeyendas` (the players who retire with a Balón or a
+   Bota de Oro) and `recordsGoleadores` (the best single-season goal haul, for the
+   Champions, for all the leagues and for each of the eight). */
+.bigBtn.gold {
+  background: linear-gradient(180deg, #ffe27a, #d69b1a);
+  color: #2a1a00;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 14px 30px rgba(190, 140, 20, 0.42);
+}
+#legends .histWrap { width: min(880px, 100%); }   /* the rest comes from .screen.hist */
+
+.leySeccion {
+  display: grid;
+  gap: 8px;
+  padding: 14px 14px 16px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 208, 96, 0.18);
+  background: linear-gradient(180deg, rgba(30, 22, 58, 0.82) 0%, rgba(12, 8, 26, 0.86) 100%);
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.leyTitulo {
+  margin: 0;
+  font-size: clamp(13px, 3.4vw, 16px);
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #ffe9a8;
+  text-shadow: 0 0 12px rgba(255, 196, 64, 0.45), 0 2px 8px rgba(0, 0, 0, 0.7);
+}
+.leyNota {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: rgba(255, 240, 210, 0.62);
+}
+
+/* ---- 1) el Salón: una fila por leyenda, ordenadas por trofeos ---- */
+.leySalon { display: grid; gap: 8px; margin-top: 4px; }
+.leyFila {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 208, 96, 0.16);
+  background: linear-gradient(180deg, rgba(255, 226, 122, 0.10), rgba(255, 226, 122, 0.02));
+}
+.leyPuesto {
+  margin: 0;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 900;
+  color: #2a1a00;
+  background: radial-gradient(circle at 35% 28%, #fff3b8, #d69b1a 72%, #8c6208);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+.leyTexto { display: grid; gap: 3px; min-width: 0; }
+.leyNombre {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: clamp(12px, 3.2vw, 15px);
+  font-weight: 900;
+  color: #fff6de;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+.leyClub,
+.leyRetiro {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.35;
+  color: rgba(255, 240, 210, 0.7);
+}
+.leyRetiro { color: rgba(255, 226, 122, 0.72); }
+.leyTotal {
+  margin: 0;
+  max-width: 150px;
+  text-align: right;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.4;
+  color: #ffe9a8;
+}
+
+/* El mensaje elegante de cuando todavía nadie ha colgado las botas. */
+.leyVacio {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 18px 14px 16px;
+  text-align: center;
+}
+.leyVacioTexto {
+  margin: 0;
+  max-width: 460px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: rgba(255, 240, 210, 0.8);
+}
+
+/* ---- 2) los récords de goles ---- */
+.leyRecords { display: grid; gap: 10px; margin-top: 4px; }
+.leyRecord {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px 11px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 208, 96, 0.18);
+  background: linear-gradient(180deg, rgba(255, 226, 122, 0.08), rgba(255, 226, 122, 0.01));
+}
+.leyRecordEtiqueta {
+  margin: 0;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(255, 240, 210, 0.6);
+}
+.leyRecordFila {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.leyRecordTexto { display: grid; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.leyRecordNombre {
+  margin: 0;
+  font-size: clamp(12px, 3.2vw, 15px);
+  font-weight: 900;
+  color: #fff6de;
+}
+.leyRecordClub {
+  margin: 0;
+  font-size: 10px;
+  color: rgba(255, 240, 210, 0.68);
+}
+.leyRecordGoles {
+  margin: 0;
+  flex: 0 0 auto;
+  font-size: clamp(13px, 3.6vw, 17px);
+  font-weight: 900;
+  color: #ffe27a;
+  text-shadow: 0 0 12px rgba(255, 196, 64, 0.4);
+}
+.leyRecordPie {
+  margin: 0;
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 240, 210, 0.5);
+}
+.leyLigas {
+  display: grid;
+  gap: 7px;
+  padding-top: 4px;
+}
+.leyLigasTitulo {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 240, 210, 0.66);
+}
+.leyLigaFila {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.035);
+}
+.leyLigaTexto { display: grid; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.leyLigaNombre {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 900;
+  color: #fff6de;
+}
+.leyLigaQuien {
+  margin: 0;
+  font-size: 10.5px;
+  color: rgba(255, 240, 210, 0.86);
+}
+.leyLigaDato {
+  margin: 0;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  color: #ffe27a;
+}
+.leySinDato { color: rgba(255, 240, 210, 0.42); }
+.leyBandera,
+.leyEscudo {
+  flex: 0 0 auto;
+  border-radius: 4px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+@media (max-width: 420px) {
+  .leyFila { grid-template-columns: 30px minmax(0, 1fr); }
+  .leyTotal { grid-column: 1 / -1; max-width: none; text-align: left; }
+  .leySeccion { padding: 12px 11px 13px; }
+}
+
 
 
