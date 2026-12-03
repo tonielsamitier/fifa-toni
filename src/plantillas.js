@@ -220,6 +220,30 @@ export function potencialDeClub(clubId) {
   return titulares.reduce((suma, id) => suma + (niveles.get(id) || 0), 0);
 }
 
+// Los SIETE titulares de un club ya como jugadores de partido, en el orden de
+// los huecos (portero, defensas, medios y delanteros). Salen de la plantilla
+// viva de localStorage —fichajes, canteranos y joyas incluidos, y con los
+// cambios de alineación que haya guardados—, nunca de la lista de siempre. Es
+// lo que baja al campo cuando ese club es el rival, así que los nombres de
+// encima de las cabezas y los goleadores son los suyos de verdad.
+export function onceDeClub(clubId) {
+  const { jugadores, titulares } = plantillaDeClub(clubId);
+  const porId = new Map(jugadores.map((j) => [j.id, j]));
+  const once = [];
+  titulares.forEach((id) => {
+    const j = porId.get(id);
+    if (j && once.indexOf(j) === -1) once.push(j);
+  });
+  // Si a la plantilla le faltara alguno, se rellena con el resto para que bajen
+  // siete igualmente; el que sobra no juega.
+  jugadores.forEach((j) => {
+    if (once.length < 7 && once.indexOf(j) === -1) once.push(j);
+  });
+  return once.slice(0, 7).map((j) => ({
+    id: j.id, nombre: j.nombre, dorsal: j.dorsal, nivel: j.nivel
+  }));
+}
+
 export function presupuestoDe(clubId) {
   return clubGuardado(leerTodo(), clubId).presupuesto;
 }

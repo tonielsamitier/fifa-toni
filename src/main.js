@@ -48,6 +48,7 @@ import {
 import {
   plantillaDeClub, potencialDeClub, presupuestoDe, intercambiarJugador,
   fijarTitulares, generarCanterano, renombrarCanterano, nombreDelClub,
+  onceDeClub,
   COSTE_CANTERANO, traspasar, despedirJugador, precioDeJugador, puedeVender,
   joyasDe, renovarJoyas, ficharJoya, renombrarJoya, renombrarJugador,
   presupuestosDeTodos, selloDeTemporada, repartirPremios, avanzarAnoDeJugadores,
@@ -2805,8 +2806,9 @@ function lanzarPartidoDeLiga() {
     homeCrest: crestFor(homeKit.shirt, 0),
     awayCrest: crestFor(awayKit.shirt, 1),
     homeSquad: siete.map((j) => ({ id: j.id, nombre: j.nombre, dorsal: j.dorsal, nivel: j.nivel })),
-    // el rival también baja al campo con sus siete de verdad, con nombre y nivel
-    awaySquad: rival ? jugadoresDe(rival.id) : null,
+    // el rival baja al campo con los siete titulares de su plantilla viva
+    // (fichajes, canteranos, joyas y cambios de alineación), no con la de siempre
+    awaySquad: rival ? onceDeClub(rival.id) : null,
     // y los dos Potenciales Totales: de ellos sale la dificultad del partido
     homePotencial: potencialDePlantilla(temporada.plantilla),
     awayPotencial: rival ? potencialDeClub(rival.id) : null,
@@ -3420,8 +3422,9 @@ function lanzarPartidoDeChampions() {
     homeCrest: crestFor(homeKit.shirt, 0),
     awayCrest: crestFor(awayKit.shirt, 1),
     homeSquad: siete.map((j) => ({ id: j.id, nombre: j.nombre, dorsal: j.dorsal, nivel: j.nivel })),
-    // el rival también baja al campo con sus siete de verdad, con nombre y nivel
-    awaySquad: rival ? jugadoresDe(rival.id) : null,
+    // el rival baja al campo con los siete titulares de su plantilla viva
+    // (fichajes, canteranos, joyas y cambios de alineación), no con la de siempre
+    awaySquad: rival ? onceDeClub(rival.id) : null,
     // y los dos Potenciales Totales: de ellos sale la dificultad del partido
     homePotencial: potencialDePlantilla(temporada.plantilla),
     awayPotencial: rival ? potencialDeClub(rival.id) : null,
