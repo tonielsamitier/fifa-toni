@@ -196,6 +196,18 @@ export class Game {
     fuera.punteria = (fuera.punteria || 1) * ajuste;          // precisión de pase y de tiro
     fuera.decision = ajuste;                                  // toma de decisiones
 
+    // El rival de Potencial Total igual o mayor venía demasiado alto: velocidad y
+    // dificultad se quedan un 5 % por debajo de sus números de ahora mismo (×0,95),
+    // que con todo lo de arriba sigue siendo exigente y divertido sin resultar
+    // abusivo. Sólo se toca el rival, y sólo en este caso: contra uno más flojo no
+    // cambia nada.
+    const MERMA_IA = 0.95;
+    if (hayDatos && suyo >= mio) {
+      for (const clave of ['ritmo', 'intercepcion', 'punteria', 'acoso', 'empuje', 'decision']) {
+        fuera[clave] = (fuera[clave] || 1) * MERMA_IA;
+      }
+    }
+
     this.ventaja = dif > 20 ? 'aFavor' : dif < -20 ? 'enContra' : 'parejo';
 
     const poner = (team, f) => {
@@ -328,7 +340,7 @@ export class Game {
     // tu chut sale con más fuerza que el de un rival de tu mismo nivel: se nota
     // al pegarle desde la frontal
     const extraMio = kind === 'shot' && p.team === this.userTeam ? VENTAJA.fuerzaTiro : 0;
-    // y el rival con tanto o más Potencial Total pega un 15 % más fuerte
+    // y el rival con tanto o más Potencial Total pega casi un 10 % más fuerte
     const fuerzaNivel = kind === 'shot'
       ? (0.84 + 0.30 * calidad + extraMio) * (p.empuje || 1)
       : 0.94 + 0.12 * calidad;
