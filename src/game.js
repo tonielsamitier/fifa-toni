@@ -62,7 +62,10 @@ export class Game {
     this.userTeam = 'home';
     this.userPlayer = null;
     this.testMode = false;          // used by the scripted self-test
-    this.testLog = { shots: 0, goals: 0, tackles: 0, saves: 0 };
+    // Las cifras que el self-test lee del propio juego. lastShotSpeed guarda la
+    // velocidad con la que sale el balón, porque en cuanto el balón muere en la
+    // red o se para, su propia velocidad ya no dice nada del chut.
+    this.testLog = { shots: 0, goals: 0, tackles: 0, saves: 0, lastShotSpeed: 0 };
     this.onExitToMenu = null;
 
     this.pens = {
@@ -197,11 +200,11 @@ export class Game {
     fuera.decision = ajuste;                                  // toma de decisiones
 
     // El rival de Potencial Total igual o mayor venía demasiado alto: velocidad y
-    // dificultad se quedan un 5 % por debajo de sus números de ahora mismo (×0,95),
+    // dificultad se quedan un 4 % por debajo de sus números de ahora mismo (×0,96),
     // que con todo lo de arriba sigue siendo exigente y divertido sin resultar
     // abusivo. Sólo se toca el rival, y sólo en este caso: contra uno más flojo no
     // cambia nada.
-    const MERMA_IA = 0.95;
+    const MERMA_IA = 0.96;
     if (hayDatos && suyo >= mio) {
       for (const clave of ['ritmo', 'intercepcion', 'punteria', 'acoso', 'empuje', 'decision']) {
         fuera[clave] = (fuera[clave] || 1) * MERMA_IA;
@@ -369,6 +372,9 @@ export class Game {
     if (kind === 'shot') {
       this.stats.shots[p.team] += 1;
       this.testLog.shots += 1;
+      // la velocidad real del chut, calculada por el propio juego (con el tope de
+      // CFG): el self-test la lee de aquí en vez de perseguir al balón ya parado
+      this.testLog.lastShotSpeed = Math.min(speed, CFG.ball.maxSpeed);
     }
   }
 

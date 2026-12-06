@@ -1490,6 +1490,20 @@ function step(game, input, seconds, dt = 1 / 60) {
   }
 }
 
+// Watch the ball travel for a moment and give back the fastest it went. The
+// game recalculates the ball's speed every frame and the net kills it, so the
+// strike has to be caught in flight instead of sampled after the ball is dead.
+function fly(game, input, ball, seconds, dt = 1 / 60) {
+  const n = Math.max(1, Math.round(seconds / dt));
+  let peak = ball.speed;
+  for (let i = 0; i < n; i++) {
+    game.update(dt);
+    input.endFrame();
+    if (ball.speed > peak) peak = ball.speed;
+  }
+  return peak;
+}
+
 function runSelfTest() {
   // The report a build check reads: exactly {version, steps:[{step, passed, detail}]}.
   const steps = [];
@@ -1543,10 +1557,13 @@ function runSelfTest() {
     input.simulateDown('down');           // aim low, away from the keeper's hands
     input.simulateDown('shoot');
     step(game, input, 0.45);              // charge for 0.45 s
+    game.testLog.lastShotSpeed = 0;       // the strike writes this itself
     input.simulateUp('shoot');            // release: this is what fires the shot
-    fastest = Math.max(fastest, b.speed);
-    step(game, input, 1.1);               // watch the ball go
-    fastest = Math.max(fastest, b.speed);
+    // Three readings of the same strike, all from the game's own state: the
+    // speed the game gives the ball when it is struck, the fastest the ball is
+    // seen going frame by frame, and what it still carries once it stops.
+    const salida = fly(game, input, b, 1.1);
+    fastest = Math.max(fastest, salida, game.testLog.lastShotSpeed);
     if (game.testLog.shots > shotsBefore) fired += 1;
     if (game.testLog.goals > goalsBefore) scored += 1;
     input.simulateUp('down');

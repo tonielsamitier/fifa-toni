@@ -9,11 +9,11 @@
 //  copia guardada sólo se usa sin conexión.
 //
 //  El nombre de la caché NO se escribe a mano: tools/make-dist.ps1 sustituye
-//  b20261206134405 por la fecha del build, así que cada build trae un service worker
+//  b20261206140306 por la fecha del build, así que cada build trae un service worker
 //  distinto, el navegador lo instala y borra la caché anterior.
 // ---------------------------------------------------------------------------
 
-const BUILD = 'b20261206134405';
+const BUILD = 'b20261206140306';
 const CACHE = 'futbol-arcade-' + BUILD;
 
 const SHELL = [
