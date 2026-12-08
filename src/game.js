@@ -311,7 +311,7 @@ export class Game {
   // --------------------------------------------------------------- helpers
   clockText() {
     // The clock is a broadcast clock: it runs from 0' to 45' in the first half and
-    // carries on from 45' to 90' in the second, squeezed into 2 real minutes a half.
+    // carries on from 45' to 90' in the second, squeezed into 75 real seconds a half.
     const perHalf = CFG.match.halfSeconds;
     const offset = CFG.match.clockMinutesPerHalf * 60 * (this.half > 1 ? 1 : 0);
     const shown = offset + CFG.match.clockMinutesPerHalf * 60 * clamp(this.clock / perHalf, 0, 1);
@@ -1161,6 +1161,11 @@ export class Game {
     taker.facing = dir;
     this.pensTaker = taker;
     if (team === this.userTeam) this.setUserPlayer(taker);
+    else {
+      // lanza el rival: el mando pasa a tu portero, que lo llevas tú
+      const mioGK = this.teams[this.userTeam].find((p) => p.isGK);
+      if (mioGK) this.setUserPlayer(mioGK);
+    }
     this.pens.state = 'aim';
     this.pens.timer = 0;
     this.pens.aimY = 0;
@@ -1180,7 +1185,8 @@ export class Game {
     if (this.pens.state === 'aim') {
       // the keeper shuffles on his line; the taker waits
       const gk = this.teams[team === 'home' ? 'away' : 'home'].find((p) => p.isGK);
-      if (gk) {
+      const gkEsMio = !!gk && gk.team === this.userTeam;
+      if (gk && !gkEsMio) {
         const goalX = team === 'home' ? L : 0;
         gk.seek(goalX + (team === 'home' ? -0.5 : 0.5), HALF_W + Math.sin(this.time * 2.2) * 1.1, dt, CFG.player.keeper.speed * 0.5);
       }
@@ -1192,8 +1198,10 @@ export class Game {
           this.takePen(this.pensTaker, this.charge, this.pens.aimY);
         }
       } else {
+        // el rival lanza: aquí el que juega eres tú, de portero
+        this.updateUserKeeper(dt);
         this.pens.timer += dt;
-        if (this.pens.timer > 1.1) {
+        if (this.pens.timer > 2.6) {
           const power = 0.55 + Math.random() * 0.45;
           const aim = (Math.random() - 0.5) * 1.5;
           this.takePen(this.pensTaker, power, aim);
@@ -1213,6 +1221,9 @@ export class Game {
       if (keeper) {
         const goalX = team === 'home' ? L : 0;
         const b = this.ball;
+        // si el portero es el tuyo, la estirada la decides tú, no la IA
+        const gkEsMio = keeper.team === this.userTeam;
+        if (gkEsMio) this.updateUserKeeper(dt);
         // la media del portero también manda en la tanda: el de 50 reacciona
         // tarde y llega a menos, el de 90 vuela antes y cubre más
         const calidadGK = nivelFactor(keeper.nivel);
@@ -1221,7 +1232,7 @@ export class Game {
         const manosGK = CFG.player.keeper.penHands * (0.78 + 0.30 * calidadGK);
         // he can only start moving once he has seen the ball struck
         const towards = team === 'home' ? b.vx > 2 : b.vx < -2;
-        if (towards && keeper.diveTimer <= 0 && Math.abs(goalX - b.x) < 16) {
+        if (!gkEsMio && towards && keeper.diveTimer <= 0 && Math.abs(goalX - b.x) < 16) {
           keeper.reactTimer = (keeper.reactTimer || 0) + dt;
           if (keeper.reactTimer > reaccionGK) {
             const t = Math.abs((goalX - b.x) / Math.max(4, Math.abs(b.vx)));
@@ -1287,12 +1298,38 @@ export class Game {
     this.pens.state = 'flight';
     this.pens.timer = 0;
     this.pens.idle = 0;
-    // the keeper guesses a side before the ball is struck, and can be wrong
+    // the keeper guesses a side before the ball is struck, and can be wrong —
+    // but only the rival's: your keeper is the one you move yourself
     const keeper = this.teams[team === 'home' ? 'away' : 'home'].find((p) => p.isGK);
     if (keeper) {
-      if (Math.random() < 0.4) keeper.startDive(Math.random() < 0.5 ? -1 : 1, 0, 0);
+      if (keeper.team !== this.userTeam && Math.random() < 0.4) {
+        keeper.startDive(Math.random() < 0.5 ? -1 : 1, 0, 0);
+      }
       keeper.reactTimer = 0;
     }
+  }
+
+  // Cuando lanza el rival, el portero que defiende es tuyo: te colocas a lo
+  // largo de la línea con el joystick (o las flechas) y te estiras al lado que
+  // quieras con CHUTAR o el botón rojo. Se puede seguir ajustando con el balón
+  // ya en el aire, como en el fútbol de verdad.
+  updateUserKeeper(dt) {
+    const keeper = this.teams[this.userTeam].find((p) => p.isGK);
+    if (!keeper) return;
+    const team = this.pens.turn;
+    const goalX = team === 'home' ? L : 0;
+    keeper.x = goalX + (team === 'home' ? -0.5 : 0.5);
+    if (keeper.diveTimer > 0) return;          // en el aire ya no se corrige
+    const m = this.input.move();
+    const lado = Math.abs(m.y) >= Math.abs(m.x) ? m.y : m.x;
+    if (Math.abs(lado) > 0.15) {
+      keeper.y = clamp(
+        keeper.y + lado * CFG.player.keeper.speed * 0.8 * dt,
+        MOUTH_Y0 - 0.3,
+        MOUTH_Y1 + 0.3
+      );
+    }
+    if (this.input.justPressed('shoot')) keeper.startDive(lado >= 0 ? 1 : -1, 0, 0);
   }
 
   finishPen() {
@@ -1410,9 +1447,10 @@ export class Game {
       const label = p.state === 'result'
         ? (p.result === 'goal' ? '¡GOL!' : p.result === 'saved' ? '¡PARADA!' : '¡FUERA!')
         : `TANDA DE PENALTIS — ${who}`;
-      const sub = p.state === 'aim' && p.turn === this.userTeam
-        ? 'Apunta con el joystick y mantén CHUTAR para chutar'
-        : '';
+      const sub = p.state !== 'aim' ? ''
+        : p.turn === this.userTeam
+          ? 'Apunta con el joystick y mantén CHUTAR para chutar'
+          : 'Eres el portero: muévete con el joystick y pulsa CHUTAR para estirarte';
       this.hud.drawMessage(ctx, view, label, sub, 'rgba(8,16,26,0.62)');
     } else if (this.phase === 'ended') {
       this.hud.drawMessage(ctx, view, this.resultText || 'FINAL',

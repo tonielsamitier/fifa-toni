@@ -465,9 +465,9 @@
 </div>
 
 <!-- ------------------------------------------------------- 9. LA CHAMPIONS
-     El sorteo animado, el cuadro de eliminatorias, los resultados de la ronda,
-     la tanda de penaltis, la pantalla de eliminado y la del campeón. Sólo se
-     ve una a la vez (hidden). -->
+     El sorteo animado, el cuadro de eliminatorias, los resultados de la ronda
+     y las pantallas de eliminado y de campeón. La tanda de penaltis no es una
+     pantalla: se tira en el campo. Sólo se ve una a la vez (hidden). -->
 <div id="champions" class="screen night temp" hidden>
 
   <!-- EL SORTEO: los ocho cruces van apareciendo uno a uno -->
@@ -496,20 +496,6 @@
     <h2 id="rondaTitulo">Octavos de final</h2>
     <div id="rondaLista" class="rondaLista"></div>
     <button id="rondaContinuarBtn" class="primary" type="button">CONTINUAR</button>
-  </section>
-
-  <!-- LA TANDA DE PENALTIS: eliges dónde chutar y hacia dónde estirarte -->
-  <section id="penaltiEscena" class="tempCard tempWide" hidden>
-    <p class="tiny">Tanda de penaltis</p>
-    <p id="penaltiMarcador" class="penaltiMarcador">TÚ 0 - 0 RIVAL</p>
-    <p id="penaltiTexto" class="penaltiTexto">Elige dónde chutar.</p>
-    <div id="penaltiHistorial" class="penaltiHistorial"></div>
-    <div id="penaltiBotones" class="penaltiBotones" role="group" aria-label="Dirección">
-      <button id="penaltiIzq" class="penaltiBtn" data-dir="izq" type="button">IZQUIERDA</button>
-      <button id="penaltiCentro" class="penaltiBtn" data-dir="centro" type="button">CENTRO</button>
-      <button id="penaltiDer" class="penaltiBtn" data-dir="der" type="button">DERECHA</button>
-    </div>
-    <button id="penaltiContinuarBtn" class="primary" type="button" hidden>CONTINUAR</button>
   </section>
 
   <!-- ELIMINADO O SIN CLASIFICAR: coger otro club vivo o simular el resto -->

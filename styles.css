@@ -1560,7 +1560,7 @@ body:has(.screen:not([hidden])) #pauseBtn { display: none; }
 /* ================================================== GOLEADORES Y CHAMPIONS
    La quinta tarjeta de la temporada (máximos goleadores) y todas las
    pantallas de la Champions: el sorteo, el cuadro, los resultados de ronda,
-   la tanda de penaltis, el eliminado y el campeón. */
+   la tanda de penaltis (que se tira en el campo), el eliminado y el campeón. */
 
 .bigBtn.silver {
   background: linear-gradient(180deg, #e8eef6, #b9c6d6);
@@ -1788,91 +1788,6 @@ body:has(.screen:not([hidden])) #pauseBtn { display: none; }
   text-align: right;
 }
 
-/* --- la tanda de penaltis --- */
-.penaltiMarcador {
-  font-size: 1.5rem;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  color: #ffd166;
-  margin: 6px 0 2px;
-}
-
-.penaltiTexto {
-  font-size: 0.95rem;
-  color: #e7f1fb;
-  margin: 0 0 10px;
-  min-height: 1.4em;
-}
-
-.penaltiHistorial {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  margin-bottom: 12px;
-  min-height: 22px;
-  font-size: 0.9rem;
-}
-
-/* Una fila por equipo: el nombre y sus tiros, verde = gol y rojo = fallo. */
-.tandaFila {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  max-width: 100%;
-}
-
-.tandaFilaActiva { background: rgba(255, 255, 255, 0.09); }
-
-.tandaQuien {
-  font-size: 0.72rem;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  color: #c9d8e6;
-  text-transform: uppercase;
-  max-width: 42vw;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tandaPuntos { display: flex; gap: 4px; }
-
-.tandaPunto {
-  font-size: 1rem;
-  line-height: 1;
-  color: rgba(231, 241, 251, 0.28);
-}
-
-.tandaGol { color: #5ee39a; text-shadow: 0 0 8px rgba(94, 227, 154, 0.55); }
-.tandaFallo { color: #ff6b6b; text-shadow: 0 0 8px rgba(255, 107, 107, 0.45); }
-
-.penaltiHistorial b { color: #6ee7a8; }
-.penaltiHistorial i { color: #ff8080; font-style: normal; }
-
-.penaltiBotones {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.penaltiBtn {
-  padding: 18px 8px;
-  border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  background: linear-gradient(180deg, rgba(30, 48, 72, 0.95), rgba(14, 22, 34, 0.95));
-  color: #eaf4ff;
-  font: inherit;
-  font-size: 0.82rem;
-  letter-spacing: 0.06em;
-  cursor: pointer;
-}
-
-.penaltiBtn:disabled { opacity: 0.45; cursor: default; }
-
 /* --- eliminado: los clubes que siguen vivos --- */
 .elimEquipos {
   display: grid;
@@ -1906,7 +1821,6 @@ body:has(.screen:not([hidden])) #pauseBtn { display: none; }
 }
 
 @media (max-height: 560px) {
-  .penaltiBtn { padding: 12px 6px; font-size: 0.74rem; }
   .campTrofeo { font-size: 2.2rem; }
   .golFila { padding: 5px 8px; }
 }

@@ -97,13 +97,13 @@ export const CFG = {
       { role: 'FWD', x: 0.680, y: 0.38 },
       { role: 'FWD', x: 0.680, y: 0.62 }
     ],
-    halfSeconds: 120,           // real seconds per half = 2 real minutes, 4 in all (asked by the person)
+    halfSeconds: 75,            // real seconds per half = 1 min 15 s, 2 min 30 s in all (asked by the person)
     clockMinutesPerHalf: 45,    // displayed match minutes in one half (estimated)
     halftimeSeconds: 4.0,       // the break between halves (estimated)
     goalCelebration: 2.6,       // seconds the ball sits in the net before the restart (estimated)
     restartDelay: 0.9,          // seconds before play resumes after a whistle (estimated)
     foulChance: 0.30,           // share of tackles given as a foul (estimated)
-    penaltyRounds: 5,           // brief: "tanda de penaltis si hay empate"
+    penaltyRounds: 4,           // cuatro penaltis por equipo y luego muerte súbita (asked by the person)
     penaltySpot: 11             // metres from the goal line (standard)
   },
 

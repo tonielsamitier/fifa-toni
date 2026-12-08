@@ -74,6 +74,12 @@ export class Hud {
 
   // ------------------------------------------------------------- scoreboard
   drawScoreboard(ctx, view, game) {
+    // en la tanda el marcador se va al centro, en una barra con los dos
+    // escudos y los círculos de cada lanzamiento
+    if (game.phase === 'pens' || (game.pens && game.pens.done)) {
+      this.drawPensBar(ctx, view, game);
+      return;
+    }
     const w = view.w;
     const bw = clamp(w * 0.56, 320, 720);
     const bh = clamp(view.h * 0.074, 36, 62);
@@ -153,23 +159,6 @@ export class Hud {
     ctx.fillText(String(game.score.away), cx + clockW / 2 + pad, y0 + bh / 2);
     ctx.textAlign = 'left';
 
-    // shoot-out dots
-    if (game.phase === 'pens' || game.pens.done) {
-      const dots = (sx, team) => {
-        const list = game.pens.kicks[team];
-        for (let i = 0; i < CFG.match.penaltyRounds; i++) {
-          const x = sx + i * (bh * 0.20);
-          const k = list[i];
-          ctx.beginPath();
-          ctx.arc(x, y0 + bh + bh * 0.16, bh * 0.062, 0, Math.PI * 2);
-          ctx.fillStyle = k === undefined ? 'rgba(255,255,255,0.25)' : k ? '#4fd48a' : '#e2564a';
-          ctx.fill();
-        }
-      };
-      dots(cx - clockW * 0.52, 'home');
-      dots(cx + clockW * 0.12, 'away');
-    }
-
     // "GOOOL" flash border in the scorer's colours
     if (this.flash > 0.01 && this.goalBanner > 0) {
       ctx.save();
@@ -181,6 +170,90 @@ export class Hud {
       ctx.stroke();
       ctx.restore();
     }
+  }
+
+  // ------------------------------------------------------- shoot-out bar
+  // En la tanda el marcador se va arriba al centro: los dos escudos, el
+  // resultado de la tanda en medio y los círculos de cada lanzamiento
+  // (verde = gol, rojo = fallo, hueco = todavía no ha tirado). En la muerte
+  // súbita van saliendo huecos nuevos a los dos lados.
+  drawPensBar(ctx, view, game) {
+    const pen = game.pens || { kicks: { home: [], away: [] } };
+    const home = pen.kicks.home || [];
+    const away = pen.kicks.away || [];
+    const slots = Math.max(CFG.match.penaltyRounds, home.length, away.length);
+    const golesCasa = home.filter(Boolean).length;
+    const golesFuera = away.filter(Boolean).length;
+
+    const bh = clamp(view.h * 0.10, 52, 84);
+    const pad = bh * 0.30;
+    const crestR = bh * 0.26;
+    const dotR = bh * 0.072;
+    const gap = dotR * 2.9;
+    const dotsW = slots * gap;
+    const scoreW = bh * 1.45;
+    const bw = Math.min(
+      view.w * 0.94,
+      pad * 2 + crestR * 4 + dotsW * 2 + scoreW + bh * 1.15
+    );
+    const x0 = (view.w - bw) / 2;
+    const y0 = Math.max(8, view.h * 0.014);
+    const midY = y0 + bh * 0.5;
+    const r = bh * 0.24;
+
+    // la barra, bien legible sobre el césped
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.55)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 5;
+    roundRect(ctx, x0, y0, bw, bh, r);
+    ctx.fillStyle = 'rgba(9,17,26,0.94)';
+    ctx.fill();
+    ctx.restore();
+    roundRect(ctx, x0, y0, bw, bh, r);
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = Math.max(1, bh * 0.02);
+    ctx.stroke();
+
+    // los dos escudos
+    const casaCx = x0 + pad + crestR;
+    const fueraCx = x0 + bw - pad - crestR;
+    drawCrest(ctx, casaCx, midY, crestR, game.homeCrest);
+    drawCrest(ctx, fueraCx, midY, crestR, game.awayCrest);
+
+    // los círculos de cada lanzamiento, del centro hacia fuera
+    const pintar = (sx, list, hacia) => {
+      for (let i = 0; i < slots; i++) {
+        const x = sx + hacia * i * gap;
+        const k = list[i];
+        ctx.beginPath();
+        ctx.arc(x, midY, dotR, 0, Math.PI * 2);
+        if (k === undefined) {
+          ctx.fillStyle = 'rgba(255,255,255,0.14)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,0.32)';
+          ctx.lineWidth = Math.max(1, bh * 0.016);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = k ? '#4fd48a' : '#e2564a';
+          ctx.fill();
+        }
+      }
+    };
+    pintar(casaCx + crestR + bh * 0.40, home, 1);
+    pintar(fueraCx - crestR - bh * 0.40, away, -1);
+
+    // el marcador de la tanda en el centro
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `800 ${Math.round(bh * 0.40)}px "Segoe UI", system-ui, sans-serif`;
+    ctx.fillText(`${golesCasa} - ${golesFuera}`, x0 + bw / 2, midY - bh * 0.02);
+    ctx.font = `700 ${Math.round(bh * 0.15)}px "Segoe UI", system-ui, sans-serif`;
+    ctx.fillStyle = 'rgba(200,220,240,0.72)';
+    ctx.fillText('TANDA', x0 + bw / 2, midY + bh * 0.26);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
   }
 
   // ------------------------------------------------------------ GOOOL sign

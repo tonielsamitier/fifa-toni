@@ -1437,7 +1437,9 @@ function stepFrame(now) {
   if (state === 'playing') {
     if (input.justPressed('pause')) pauseGame();
     if (game.phase === 'ended') {
-      if (partidoChamp) {
+      if (tanda) {
+        cerrarTandaReal();            // la tanda se ha decidido: directo al resumen
+      } else if (partidoChamp) {
         terminarPartidoDeChampions(); // la eliminatoria de Champions: cuenta para el cuadro
       } else if (partidoLiga) {
         terminarPartidoDeLiga();      // el partido de liga: cuenta para la tabla
@@ -3252,15 +3254,14 @@ document.getElementById('golLigaNext')?.addEventListener('click', () => cambiarL
 conDeslizar(golLigaNombre ? golLigaNombre.parentElement : null, cambiarLigaGoles);
 
 // ====================================================== LA CHAMPIONS
-// El sorteo, el cuadro, los resultados de cada ronda, la tanda de penaltis, la
-// pantalla del eliminado y la del campeón. Todo el cálculo está en
-// src/champions.js; aquí sólo se pinta y se escucha.
+// El sorteo, el cuadro, los resultados de cada ronda, la tanda de penaltis (que
+// se tira en el campo), la pantalla del eliminado y la del campeón. Todo el
+// cálculo está en src/champions.js; aquí sólo se pinta y se escucha.
 const champEl = document.getElementById('champions');
 const champCards = {
   sorteo: document.getElementById('champSorteo'),
   cuadro: document.getElementById('champCuadro'),
   ronda: document.getElementById('champRonda'),
-  penalti: document.getElementById('penaltiEscena'),
   eliminado: document.getElementById('champEliminado'),
   campeon: document.getElementById('champCampeon'),
   gala: document.getElementById('champGala'),
@@ -3278,13 +3279,6 @@ const cuadroSalirBtn = document.getElementById('cuadroSalirBtn');
 const rondaTitulo = document.getElementById('rondaTitulo');
 const rondaLista = document.getElementById('rondaLista');
 const rondaContinuarBtn = document.getElementById('rondaContinuarBtn');
-const penaltiMarcador = document.getElementById('penaltiMarcador');
-const penaltiTexto = document.getElementById('penaltiTexto');
-const penaltiHistorial = document.getElementById('penaltiHistorial');
-const penaltiContinuarBtn = document.getElementById('penaltiContinuarBtn');
-const penaltiBotones = ['penaltiIzq', 'penaltiCentro', 'penaltiDer']
-  .map((id) => document.getElementById(id))
-  .filter(Boolean);
 const elimTitulo = document.getElementById('elimTitulo');
 const elimTexto = document.getElementById('elimTexto');
 const elimEquipos = document.getElementById('elimEquipos');
@@ -3306,8 +3300,7 @@ const champGolVolverBtn = document.getElementById('champGolVolverBtn');
 let partidoChamp = null;      // el cruce de Champions que se está jugando
 let champRondaVista = 0;
 let sorteoReloj = null;
-let tandaReloj = null;
-let tanda = null;             // la tanda de penaltis en curso
+let tanda = null;             // la tanda de penaltis en curso, que se tira en el campo
 let golChampDesde = 'cuadro'; // de dónde se abrió la tabla de goleadores europea
 
 function showChampStepBase(que) {
@@ -3322,7 +3315,6 @@ function showChampStepBase(que) {
 function cerrarChampions() {
   if (champEl) champEl.hidden = true;
   if (sorteoReloj) { clearTimeout(sorteoReloj); sorteoReloj = null; }
-  if (tandaReloj) { clearTimeout(tandaReloj); tandaReloj = null; }
   tanda = null;
 }
 
@@ -3598,69 +3590,46 @@ function terminarPartidoDeChampions() {
   showChampStep('ronda');
 }
 
-// --- la tanda de penaltis -------------------------------------------------
-// Ganar la tanda: cuatro tiros por equipo y, si siguen empatados, muerte
-// súbita (un tiro cada uno hasta que uno falle y el otro marque).
-function tandaDecidida(t) {
-  const quedanMios = Math.max(0, 4 - t.tirosMio);
-  const quedanSuyos = Math.max(0, 4 - t.tirosSuyo);
-  if (t.penMio > t.penSuyo + quedanSuyos) return true;
-  if (t.penSuyo > t.penMio + quedanMios) return true;
-  if (t.tirosMio >= 4 && t.tirosSuyo >= 4 && t.tirosMio === t.tirosSuyo) {
-    return t.penMio !== t.penSuyo;
+// --- la tanda de penaltis: se tira en el campo ----------------------------
+// Ya no hay ventana con botones: la tanda se juega en el césped, con el mismo
+// motor del partido (Game.startPens). Aquí solo se abre y, cuando el motor dice
+// que está decidida, se cierra la eliminatoria y se va derechito al resumen.
+function cerrarTandaReal() {
+  const champ = asegurarChampions();
+  const info = tanda;
+  tanda = null;
+  if (!champ || !info) {
+    state = 'champions';
+    return;
   }
-  return false;
-}
+  const kicks = (game && game.pens && game.pens.kicks) || { home: [], away: [] };
+  const miLado = game && game.userTeam === 'away' ? 'away' : 'home';
+  const nuestro = kicks[miLado] || [];
+  const suyo = kicks[miLado === 'home' ? 'away' : 'home'] || [];
+  const penMio = nuestro.filter(Boolean).length;
+  const penSuyo = suyo.filter(Boolean).length;
 
-function revisarFinTanda() {
-  if (!tanda || !tandaDecidida(tanda)) return false;
-  tanda.decidida = true;
-  const gana = tanda.penMio > tanda.penSuyo;
-  pintarTanda(gana
-    ? '¡Tanda ganada ' + tanda.penMio + '-' + tanda.penSuyo + '! Sigues vivo.'
-    : 'Tanda perdida ' + tanda.penMio + '-' + tanda.penSuyo + '. El rival pasa.');
-  bloquearTanda(true, true);
-  return true;
-}
-
-function pintarTanda(texto) {
-  if (!tanda) return;
-  if (penaltiMarcador) {
-    penaltiMarcador.textContent = 'TÚ ' + tanda.penMio + ' - ' + tanda.penSuyo + ' ' + tanda.rival;
+  const cruces = champ.cuadro[info.ronda] || [];
+  const tie = cruces[info.indice];
+  if (!tie) {
+    state = 'champions';
+    renderCuadro();
+    showChampStep('cuadro');
+    return;
   }
-  if (penaltiTexto) penaltiTexto.textContent = texto;
-  if (penaltiHistorial) {
-    // Dos filas de círculos, una por equipo: verde es gol y rojo es fallo.
-    penaltiHistorial.innerHTML = '';
-    const linea = (titulo, tiros, activa) => {
-      const fila = document.createElement('div');
-      fila.className = 'tandaFila' + (activa ? ' tandaFilaActiva' : '');
-      const quien = document.createElement('span');
-      quien.className = 'tandaQuien';
-      quien.textContent = titulo;
-      fila.appendChild(quien);
-      const caja = document.createElement('span');
-      caja.className = 'tandaPuntos';
-      const total = Math.max(4, tiros.length);
-      for (let i = 0; i < total; i += 1) {
-        const punto = document.createElement('span');
-        const marca = tiros[i];
-        punto.className = 'tandaPunto'
-          + (marca === 'gol' ? ' tandaGol' : marca === 'fallo' ? ' tandaFallo' : '');
-        punto.textContent = marca ? '●' : '·';
-        caja.appendChild(punto);
-      }
-      fila.appendChild(caja);
-      penaltiHistorial.appendChild(fila);
-    };
-    linea('TÚ', tanda.historial, tanda.turno === 'mio' && !tanda.decidida);
-    linea(tanda.rival, tanda.historialSuyo, tanda.turno === 'suyo' && !tanda.decidida);
-  }
-}
-
-function bloquearTanda(bloqueado, fin) {
-  penaltiBotones.forEach((b) => { b.disabled = !!bloqueado; });
-  if (penaltiContinuarBtn) penaltiContinuarBtn.hidden = !fin;
+  tie.gl = info.lado === 'a' ? info.golesMios : info.golesSuyos;
+  tie.gv = info.lado === 'a' ? info.golesSuyos : info.golesMios;
+  tie.pen = true;
+  const pa = info.lado === 'a' ? penMio : penSuyo;
+  const pb = info.lado === 'a' ? penSuyo : penMio;
+  cerrarCruce(champ, tie, pa, pb, Math.random, detalleDelCruce(info.lado, info.anotadores));
+  simularRonda(champ, info.ronda, Math.random, info.indice);
+  guardarTemporada(temporada);
+  champRondaVista = info.ronda;
+  state = 'champions';
+  musicPlay();
+  renderRonda();
+  showChampStep('ronda');
 }
 
 function abrirTanda(info, golesMios, golesSuyos) {
@@ -3678,117 +3647,26 @@ function abrirTanda(info, golesMios, golesSuyos) {
     rival: (rival ? rival.nombre : 'RIVAL').toUpperCase(),
     golesMios: golesMios,
     golesSuyos: golesSuyos,
-    penMio: 0,
-    penSuyo: 0,
-    tirosMio: 0,
-    tirosSuyo: 0,
-    turno: 'mio',
-    esperando: false,
-    decidida: false,
-    historial: [],
-    historialSuyo: [],
     // los goleadores del partido, guardados aquí porque la tanda puede durar y
     // el motor de juego ya no se vuelve a mirar
     anotadores: anotadoresDelPartido()
   };
-  showChampStep('penalti');
-  pintarTanda('Te toca chutar. Elige dónde.');
-  bloquearTanda(false, false);
+  // la tanda se tira en el campo: el mismo motor del partido pone el balón en
+  // el punto de penalti, hace chutar al que tira y hace volar al portero
+  hideIntro();
+  closePanels();
+  closeCoach();
+  menu.hidden = true;
+  pausePanel.hidden = true;
+  overPanel.hidden = true;
+  musicStop();
+  input.releaseAll();
+  state = 'playing';
+  last = performance.now();
+  game.startPens();
 }
 
-function tirarPenalti(dir) {
-  if (!tanda || tanda.esperando || tanda.decidida) return;
-  tanda.esperando = true;
-  bloquearTanda(true, false);
-  audio.ui();
-  const direcciones = ['izq', 'centro', 'der'];
-  const portero = direcciones[Math.floor(Math.random() * 3)];
-  let texto;
-  if (Math.random() < 0.08) {
-    tanda.historial.push('fallo');
-    texto = '¡Fuera! Tu chut se marchó alto.';
-  } else if (portero === dir) {
-    tanda.historial.push('fallo');
-    texto = '¡Paradón del portero!';
-  } else {
-    tanda.penMio += 1;
-    tanda.historial.push('gol');
-    texto = '¡GOL! El portero se fue al otro lado.';
-  }
-  tanda.tirosMio += 1;
-  tanda.turno = 'suyo';
-  pintarTanda(texto);
-  tandaReloj = setTimeout(() => {
-    tandaReloj = null;
-    if (!tanda) return;
-    tanda.esperando = false;
-    if (revisarFinTanda()) return;
-    pintarTanda('Ahora te toca parar. ¿Hacia dónde te estiras?');
-    bloquearTanda(false, false);
-  }, 950);
-}
 
-function pararPenalti(dir) {
-  if (!tanda || tanda.esperando || tanda.decidida) return;
-  tanda.esperando = true;
-  bloquearTanda(true, false);
-  audio.ui();
-  const direcciones = ['izq', 'centro', 'der'];
-  const tiro = direcciones[Math.floor(Math.random() * 3)];
-  let texto;
-  if (Math.random() < 0.1) {
-    tanda.historialSuyo.push('fallo');
-    texto = '¡El rival la mandó fuera!';
-  } else if (tiro === dir) {
-    tanda.historialSuyo.push('fallo');
-    texto = '¡Parada! Te estiraste bien.';
-  } else {
-    tanda.penSuyo += 1;
-    tanda.historialSuyo.push('gol');
-    texto = 'Gol del rival.';
-  }
-  tanda.tirosSuyo += 1;
-  pintarTanda(texto);
-  tandaReloj = setTimeout(() => {
-    tandaReloj = null;
-    if (!tanda) return;
-    tanda.esperando = false;
-    tanda.turno = 'mio';
-    if (revisarFinTanda()) return;
-    // a partir del cuarto tiro de cada uno, muerte súbita
-    const muerteSubita = tanda.tirosMio >= 4 && tanda.tirosSuyo >= 4;
-    pintarTanda(muerteSubita
-      ? 'Muerte súbita: el que falle y vea marcar al otro, pierde. Te toca chutar.'
-      : 'Te toca chutar. Elige dónde.');
-    bloquearTanda(false, false);
-  }, 950);
-}
-
-function cerrarTanda() {
-  const champ = asegurarChampions();
-  const info = tanda;
-  tanda = null;
-  if (!champ || !info) return;
-  if (tandaReloj) { clearTimeout(tandaReloj); tandaReloj = null; }
-  const cruces = champ.cuadro[info.ronda] || [];
-  const tie = cruces[info.indice];
-  if (!tie) {
-    renderCuadro();
-    showChampStep('cuadro');
-    return;
-  }
-  tie.gl = info.lado === 'a' ? info.golesMios : info.golesSuyos;
-  tie.gv = info.lado === 'a' ? info.golesSuyos : info.golesMios;
-  tie.pen = true;
-  const pa = info.lado === 'a' ? info.penMio : info.penSuyo;
-  const pb = info.lado === 'a' ? info.penSuyo : info.penMio;
-  cerrarCruce(champ, tie, pa, pb, Math.random, detalleDelCruce(info.lado, info.anotadores));
-  simularRonda(champ, info.ronda, Math.random, info.indice);
-  guardarTemporada(temporada);
-  champRondaVista = info.ronda;
-  renderRonda();
-  showChampStep('ronda');
-}
 
 // --- eliminado / sin clasificar -------------------------------------------
 function mostrarEliminado(rondaPerdida) {
@@ -4444,14 +4322,6 @@ cuadroGoleadoresBtn?.addEventListener('click', () => abrirGolChamp('cuadro'));
 cuadroSalirBtn?.addEventListener('click', () => { audio.ui(); openTemporada(); });
 sorteoContinuarBtn?.addEventListener('click', seguirTrasSorteo);
 rondaContinuarBtn?.addEventListener('click', seguirTrasRonda);
-penaltiBotones.forEach((b) => {
-  b.addEventListener('click', () => {
-    if (!tanda) return;
-    if (tanda.turno === 'mio') tirarPenalti(b.dataset.dir);
-    else pararPenalti(b.dataset.dir);
-  });
-});
-penaltiContinuarBtn?.addEventListener('click', cerrarTanda);
 elimSimularBtn?.addEventListener('click', () => { audio.ui(); irAlCampeon(); });
 elimCuadroBtn?.addEventListener('click', () => { audio.ui(); renderCuadro(); showChampStep('cuadro'); });
 campeonGoleadoresBtn?.addEventListener('click', () => abrirGolChamp('campeon'));
