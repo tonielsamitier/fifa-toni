@@ -1338,7 +1338,7 @@ function arrancarVideoPaso() {
 
 // Play one film, then run `luego`. Skipping it runs the same thing at once, so
 // there is a single way out of the screen.
-function pasarVideo(url, luego) {
+function pasarVideo(url, luego, alToque = false) {
   audio.unlock();
   musicStop();                 // the menu music never plays under the film
   audio.ambienteOff();         // nor does the stadium: one sound at a time
@@ -1359,12 +1359,25 @@ function pasarVideo(url, luego) {
   videoPasoQuiere = true;
   clearTimeout(videoPasoEspera);
   videoPasoEspera = setTimeout(arrancarVideoPaso, 3000);
-  // A missing or unreadable file must never strand the person on black.
+  // El himno se pide ya, dentro del mismo toque que lo trajo: es lo único que
+  // algunos móviles aceptan para dejar sonar el audio de un vídeo. Si el
+  // navegador contesta que todavía no hay datos, no pasa nada: el aviso de
+  // canplay y el temporizador de arriba lo arrancan igualmente.
+  if (alToque) {
+    try {
+      const arranque = videoPasoFilm.play();
+      if (arranque && arranque.catch) arranque.catch(() => { /* lo intenta canplay */ });
+    } catch (e) { /* lo intenta canplay */ }
+  }
+  // Una película que ya tiene imagen no se corta: manda el vídeo, y el jugador
+  // siempre puede pulsar Saltar. El reloj solo cierra la pantalla si el archivo
+  // no ha dado ni un byte reproducible (un 404, un formato que no se abre), para
+  // que nadie se quede clavado mirando un negro.
   clearTimeout(videoPasoReloj);
   videoPasoReloj = setTimeout(() => {
     if (state !== 'video') return;
-    if (videoPasoFilm.paused || videoPasoFilm.readyState < 2) cerrarVideoPaso();
-  }, 9000);
+    if (videoPasoFilm.readyState === 0) cerrarVideoPaso();
+  }, 15000);
 }
 
 if (videoPasoFilm) {
@@ -3066,17 +3079,22 @@ document.getElementById('resPrev')?.addEventListener('click', () => cambiarLigaR
 document.getElementById('resNext')?.addEventListener('click', () => cambiarLigaResultados(1));
 document.getElementById('resContinuarBtn')?.addEventListener('click', seguirTrasResultados);
 // --------------------------------------------------- el himno antes del sorteo
-// The first time the person goes to the Champions draw, the anthem plays full
-// screen WITH SOUND (the click that got them here is what allows it), and when
-// it ends - or when they press Saltar - the draw of the last sixteen opens.
-// Coming back to the draw a second time skips the film: it has been seen.
+// Al dejar la liga atrás, el himno se ve y se oye a pantalla completa: el toque
+// en "IR AL SORTEO DE CHAMPIONS" es justo lo que el navegador necesita para
+// dejar sonar el vídeo. Solo cuando la película termina - o cuando el jugador
+// pulsa Saltar - se abre el sorteo de octavos, y el mismo himno se queda
+// sonando en bucle por las pantallas de la Champions.
 const HIMNO_CHAMPIONS = './icons/himno%20champions.mp4';
-let himnoChampionsVisto = false;
 
 function irAlSorteoDeChampions() {
-  if (himnoChampionsVisto) { openChampions(); return; }
-  himnoChampionsVisto = true;
-  pasarVideo(HIMNO_CHAMPIONS, openChampions);
+  audio.ui();                       // el toque desbloquea el sonido del vídeo
+  pasarVideo(HIMNO_CHAMPIONS, () => {
+    openChampions();                // el sorteo de octavos, tal cual estaba
+    // Terminado el vídeo, el himno sigue en bucle por el sorteo, el cuadro, los
+    // resultados y los goleadores. champMusicPlay reintenta solo en el
+    // siguiente toque si el móvil se niega a arrancarlo por su cuenta.
+    try { champMusicPlay(); } catch (e) { /* el himno es un adorno */ }
+  }, true);   // pedido dentro del mismo toque: el móvil deja sonar el audio
 }
 
 document.getElementById('campSorteoBtn')?.addEventListener('click', irAlSorteoDeChampions);
