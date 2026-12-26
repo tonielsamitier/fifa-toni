@@ -3052,6 +3052,23 @@ function renderCampeones() {
 }
 
 // ------------------------------------------- jugar el partido de la jornada
+// La IA rival de la LIGA aprieta un 8 % más que antes: sus reacciones y su
+// toma de decisiones (decision, que también marca lo que tarda en estirarse el
+// portero) y su precisión de pase y de tiro (punteria) se multiplican por 1,08
+// en los partidos de Liga. Sólo se toca a los jugadores del rival y sólo desde
+// este lanzador: los cruces de Champions siguen exactamente como estaban.
+const REFUERZO_IA_LIGA = 1.08;
+function reforzarIALiga() {
+  const rival = game.userTeam === 'away' ? 'home' : 'away';
+  const equipo = game.teams && game.teams[rival];
+  if (!equipo) return;
+  equipo.forEach((p) => {
+    ['decision', 'punteria'].forEach((clave) => {
+      if (typeof p[clave] === 'number') p[clave] *= REFUERZO_IA_LIGA;
+    });
+  });
+}
+
 function lanzarPartidoDeLiga() {
   const equipo = clubActual();
   if (!equipo || !temporada) return;
@@ -3085,6 +3102,8 @@ function lanzarPartidoDeLiga() {
     awayPotencial: rival ? potencialDeClub(rival.id) : null,
     homeSlots: siete.map((j) => ({ x: j.slot.x, y: j.slot.y }))
   });
+  // La Liga se juega con la IA rival un 8 % más exigente (ver arriba).
+  reforzarIALiga();
 
   partidoLiga = { jornada: jornada, rival: rival ? rival.id : null };
   cerrarTemporada();
