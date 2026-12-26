@@ -263,6 +263,21 @@ export function presupuestosDeTodos() {
   return cuentas;
 }
 
+// ------------------------------------------ INYECCIÓN ECONÓMICA (a mano)
+// Meter dinero en la caja de un club: entra exactamente lo que se escribe, sin
+// redondear. Se suma al presupuesto que ya tiene guardado (o al oficial si el
+// club todavía no tiene ficha jugada) y se guarda en el acto en la clave de
+// siempre, la misma en la que viven los demás clubes: nadie más se toca.
+export function inyectarPresupuesto(clubId, cantidad) {
+  const monto = Number(cantidad);
+  if (!clubId || !isFinite(monto) || monto <= 0) return { ok: false, motivo: 'cantidad' };
+  const todo = leerTodo();
+  const club = clubGuardado(todo, clubId);
+  club.presupuesto = Number(club.presupuesto) + monto;
+  escribirTodo(todo);
+  return { ok: true, presupuesto: club.presupuesto };
+}
+
 export function canteranosDe(clubId) {
   return clubGuardado(leerTodo(), clubId).canteranos.slice();
 }

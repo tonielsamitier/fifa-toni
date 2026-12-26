@@ -130,7 +130,29 @@
     <div id="fichClubes" class="fichClubes"></div>
     <div id="fichPlantilla" class="fichPlantilla"></div>
 
+    <button id="fichInyeccionBtn" class="inyeccionBtn" type="button">Inyección Económica</button>
     <button id="signingsBack" class="primary">VOLVER</button>
+  </div>
+</div>
+
+<!-- ------------- 4b. INYECCIÓN ECONÓMICA: dinero a mano para un club
+     Un panel pequeño encima de FICHAJES: se elige uno de los 64 clubes y se
+     escribe cuánto entra en su caja. Al confirmar se suma tal cual y se guarda
+     en el acto en la clave de siempre (fifaToni.clubes.v1), sin tocar ninguna
+     otra: las demás plantillas y las joyas quedan como estaban. -->
+<div id="inyeccionDialog" class="inyeccionDialog" hidden>
+  <div class="inyeccionCard" role="dialog" aria-modal="true" aria-labelledby="inyeccionTitulo">
+    <p id="inyeccionTitulo" class="inyeccionTitulo">Inyección Económica</p>
+    <p class="inyeccionNota">Elige el club y escribe cuánto quieres sumar a su presupuesto.</p>
+    <label class="inyeccionLabel" for="inyeccionClub">Club</label>
+    <select id="inyeccionClub" class="inyeccionClub"></select>
+    <label class="inyeccionLabel" for="inyeccionCantidad">Cantidad</label>
+    <input id="inyeccionCantidad" class="inyeccionCantidad" type="number" min="1" step="any" inputmode="decimal" placeholder="50" autocomplete="off">
+    <p id="inyeccionAviso" class="inyeccionAviso tag" role="status"></p>
+    <div class="resetBtns">
+      <button id="inyeccionSumar" class="inyeccionSi" type="button">SUMAR PRESUPUESTO</button>
+      <button id="inyeccionCerrar" class="resetNo" type="button">Cerrar</button>
+    </div>
   </div>
 </div>
 

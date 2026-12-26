@@ -59,6 +59,7 @@ import {
   presupuestosDeTodos, selloDeTemporada, repartirPremios, avanzarAnoDeJugadores,
   etiquetaDeAno, esUltimaTemporada, TEMPORADAS_CARRERA,
   anotarTrofeoDeJugador,
+  inyectarPresupuesto,
   PREMIO_DESPIDO, MINIMO_JUGADORES
 } from './plantillas.js';
 
@@ -145,11 +146,15 @@ function buildKit(colour, keeperColour, equipo) {
 }
 
 // ------------------------------------- equipación negra del rival si hay lío
-// Dos camisetas se confunden cuando el color primario es el mismo o casi el
-// mismo: rojo contra rojo, blanco contra blanco, dos azules. Se mide cuánto se
-// separan los dos colores canal a canal y, si la diferencia es pequeña, el
-// rival juega de negro para que en el campo se distinga a simple vista quién es
-// de cada equipo. Si no chocan, lleva su camiseta de siempre, con su patrón.
+// Dos camisetas se confunden cuando su color primario es de la misma familia:
+// rojo contra rojo (Milan y Roma, Arsenal y United), blanco contra blanco
+// (Madrid y Sevilla), azul contra azul. Antes se comparaba canal a canal y sólo
+// saltaba con tonos casi idénticos; ahora manda la familia de color, que junta
+// todos los rojos, granates y rojinegros, todos los blancos y cremas y todos
+// los azules y celestes. Si los dos equipos son de la misma familia, el rival
+// juega de negro (#111111, ribetes dorados y grises, tela lisa) para que en el
+// campo se distinga a simple vista quién es de cada equipo. Si no chocan, lleva
+// su camiseta de siempre, con su patrón.
 function rgbDe(hex) {
   const limpio = String(hex || '').replace('#', '').trim();
   if (limpio.length === 3) {
@@ -167,7 +172,46 @@ function rgbDe(hex) {
   return { r, g, b };
 }
 
+// La familia de un color. Dos equipos de la misma familia se confunden en el
+// campo aunque no gasten el mismo tono: todos los rojos, granates y rojinegros
+// (Milan, Roma, Arsenal, Manchester United, Liverpool, Bayern, Atlético,
+// Athletic) son "roja"; todos los blancos y cremas, "blanca"; todos los azules,
+// celestes y marinos, "azul"; y lo mismo con verdes, amarillos, naranjas y
+// morados. Se mira el tono, cuánto color tiene y su luz.
+function familiaDeColor(color) {
+  const c = rgbDe(color);
+  if (!c) return null;
+  const r = c.r / 255, g = c.g / 255, b = c.b / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const luz = (max + min) / 2;
+  const croma = max - min;
+  if (luz >= 0.86 && croma <= 0.25) return 'blanca';        // blancos y cremas
+  if (luz <= 0.20 && croma <= 0.16) return 'negra';         // negros
+  if (luz <= 0.12) return 'negra';                          // negros con un punto de color
+  if (croma <= 0.06) return luz >= 0.82 ? 'blanca' : 'gris';
+  const sat = luz > 0.5 ? croma / (2 - max - min) : croma / (max + min);
+  if (sat <= 0.18) return luz >= 0.78 ? 'blanca' : 'gris';  // grises y casi grises
+  let tono;
+  if (max === r) tono = 60 * (((g - b) / croma) % 6);
+  else if (max === g) tono = 60 * ((b - r) / croma + 2);
+  else tono = 60 * ((r - g) / croma + 4);
+  if (tono < 0) tono += 360;
+  if (tono >= 325 || tono <= 22) return 'roja';             // rojos, granates, claretes
+  if (tono <= 40) return 'naranja';
+  if (tono <= 70) return 'amarilla';
+  if (tono <= 175) return 'verde';
+  if (tono <= 260) return 'azul';                           // azules, celestes, marinos
+  return 'morada';
+}
+
 function coloresParecidos(uno, otro) {
+  // Primero, por familia: dos rojos chocan aunque uno sea escarlata y el otro
+  // granate. Si alguno no se puede leer como color, se cae al cálculo de
+  // siempre: cuánto se separan los dos, canal a canal.
+  const fa = familiaDeColor(uno);
+  const fb = familiaDeColor(otro);
+  if (fa && fb) return fa === fb;
   const a = rgbDe(uno);
   const b = rgbDe(otro);
   if (!a || !b) return String(uno || '').toLowerCase() === String(otro || '').toLowerCase();
@@ -197,11 +241,35 @@ function kitNegro() {
   };
 }
 
+// La otra equipación de emergencia, para cuando el de casa ya juega de negro:
+// blanca lisa, con gris para los ribetes. Mismas piezas que kitNegro.
+function kitBlanco() {
+  return {
+    shirt: '#f4f6f8',
+    shirtDark: '#d8dde4',
+    shirt2: '#9aa3b0',
+    shirt3: null,
+    sleeve: null,
+    patron: 'lisa',
+    detalle: null,
+    banda: null,
+    trim: '#5c6470',
+    shorts: '#22262e',
+    socks: '#f4f6f8',
+    keeper: '#39d98a'
+  };
+}
+
 // La camiseta del rival para ESTE partido: la suya, salvo que su color primario
 // choque con el del equipo de casa. Se decide antes de dibujar a nadie, así que
 // el cambio vale sólo para el partido y el club sigue con sus colores guardados.
 function kitDeRival(colorCasa, colorRival, equipoRival, colorPortero) {
-  if (coloresParecidos(colorCasa, colorRival)) return kitNegro();
+  if (coloresParecidos(colorCasa, colorRival)) {
+    // La equipación de emergencia del rival es la negra. Si el que juega de
+    // local ya sale de negro (Newcastle, Leverkusen...), la negra no separaría
+    // nada de nada: en ese caso el rival se pone la blanca lisa.
+    return familiaDeColor(colorCasa) === 'negra' ? kitBlanco() : kitNegro();
+  }
   const portero = colorPortero || (equipoRival && equipoRival.colorSecundario) || '#ffffff';
   return buildKit(colorRival, portero, equipoRival);
 }
@@ -506,6 +574,10 @@ function closePanels() {
   if (historyPanel) historyPanel.hidden = true;
   const leyendas = document.getElementById('legends');
   if (leyendas) leyendas.hidden = true;
+  // El panel de la Inyección Económica vive encima de FICHAJES: si se cierra la
+  // pantalla, se cierra él también para que no quede flotando sobre el menú.
+  const inyeccion = document.getElementById('inyeccionDialog');
+  if (inyeccion) inyeccion.hidden = true;
 }
 
 // FICHAJES and HISTORIAL are provisional pages for now: a card and a VOLVER.
@@ -1061,6 +1133,78 @@ if (fichJoyasRenovar) {
     renderFichajes();
   });
 }
+
+// ------------------------------------------ INYECCIÓN ECONÓMICA (en FICHAJES)
+// Un botón discreto al final de FICHAJES abre un panel pequeño: se elige uno
+// de los 64 clubes en el desplegable, se escribe la cantidad exacta y SUMAR
+// PRESUPUESTO la mete en la caja de ese club y la guarda en el acto en la
+// clave de siempre. La lista de clubes se llena una sola vez (por ligas) y el
+// desplegable se abre ya puesto en el club que se estuviera mirando.
+const inyeccionDialog = document.getElementById('inyeccionDialog');
+const inyeccionBtn = document.getElementById('fichInyeccionBtn');
+const inyeccionClub = document.getElementById('inyeccionClub');
+const inyeccionCantidad = document.getElementById('inyeccionCantidad');
+const inyeccionSumar = document.getElementById('inyeccionSumar');
+const inyeccionCerrar = document.getElementById('inyeccionCerrar');
+const inyeccionAviso = document.getElementById('inyeccionAviso');
+
+function llenarClubesInyeccion() {
+  if (!inyeccionClub || inyeccionClub.options.length) return;
+  LIGAS.forEach((liga) => {
+    const grupo = document.createElement('optgroup');
+    grupo.label = liga.nombre;
+    equiposDeLiga(liga.id).forEach((equipo) => {
+      const opcion = document.createElement('option');
+      opcion.value = equipo.id;
+      opcion.textContent = equipo.nombre;
+      grupo.appendChild(opcion);
+    });
+    inyeccionClub.appendChild(grupo);
+  });
+}
+
+function abrirInyeccion() {
+  llenarClubesInyeccion();
+  if (inyeccionClub && fichClub) inyeccionClub.value = fichClub;
+  if (inyeccionAviso) inyeccionAviso.textContent = '';
+  if (inyeccionDialog) inyeccionDialog.hidden = false;
+  audio.ui();
+}
+
+function cerrarInyeccion() {
+  if (inyeccionDialog) inyeccionDialog.hidden = true;
+}
+
+function sumarInyeccion() {
+  if (!inyeccionClub || !inyeccionCantidad) return;
+  const clubId = inyeccionClub.value;
+  const equipo = clubId ? equipoPorId(clubId) : null;
+  const cantidad = Number(String(inyeccionCantidad.value).replace(',', '.').trim());
+  if (!equipo) {
+    if (inyeccionAviso) inyeccionAviso.textContent = 'Elige un club de la lista.';
+    return;
+  }
+  if (!String(inyeccionCantidad.value).trim() || !isFinite(cantidad) || cantidad <= 0) {
+    if (inyeccionAviso) inyeccionAviso.textContent = 'Escribe una cantidad mayor que 0.';
+    return;
+  }
+  const res = inyectarPresupuesto(clubId, cantidad);
+  if (!res || !res.ok) {
+    if (inyeccionAviso) inyeccionAviso.textContent = 'No se pudo guardar la inyección.';
+    return;
+  }
+  audio.ui();
+  if (inyeccionAviso) inyeccionAviso.textContent = equipo.nombre + ' suma ' + cantidad + ' → 💰 ' + res.presupuesto;
+  fichMercadoTexto = 'Inyección económica: ' + equipo.nombre + ' ingresa ' + cantidad + '.';
+  renderFichajes();      // las tarjetas y la ficha ya enseñan la caja nueva
+}
+
+if (inyeccionBtn) inyeccionBtn.addEventListener('click', abrirInyeccion);
+if (inyeccionCerrar) inyeccionCerrar.addEventListener('click', () => { audio.ui(); cerrarInyeccion(); });
+if (inyeccionSumar) inyeccionSumar.addEventListener('click', sumarInyeccion);
+if (inyeccionCantidad) inyeccionCantidad.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter') { ev.preventDefault(); sumarInyeccion(); }
+});
 
 // --------------------------------------------------- EL MERCADO (fichar/despedir)
 const mercado = document.getElementById('mercado');
@@ -3521,6 +3665,24 @@ function seguirTrasRonda() {
   abrirSorteo();
 }
 
+// La IA rival de la Champions juega un 5 % más blanda que en Liga: sus
+// reacciones y su toma de decisiones (también la del portero, que tarda más en
+// estirarse) y su precisión de pase y de tiro se multiplican por 0,95 en los
+// partidos del torneo. Sólo se toca a los jugadores del rival, y sólo desde el
+// cruce de Champions: los partidos de Liga y los amistosos no pasan por aquí y
+// se quedan exactamente como estaban.
+const MERMA_IA_CHAMPIONS = 0.95;
+function mermarIAChampions() {
+  const rival = game.userTeam === 'away' ? 'home' : 'away';
+  const equipo = game.teams && game.teams[rival];
+  if (!equipo) return;
+  equipo.forEach((p) => {
+    ['decision', 'intercepcion', 'punteria'].forEach((clave) => {
+      if (typeof p[clave] === 'number') p[clave] *= MERMA_IA_CHAMPIONS;
+    });
+  });
+}
+
 // --- jugar el cruce del míster --------------------------------------------
 function lanzarPartidoDeChampions() {
   const champ = asegurarChampions();
@@ -3557,6 +3719,8 @@ function lanzarPartidoDeChampions() {
     awayPotencial: rival ? potencialDeClub(rival.id) : null,
     homeSlots: siete.map((j) => ({ x: j.slot.x, y: j.slot.y }))
   });
+  // La Champions se juega con la IA rival un 5 % más blanda (ver arriba).
+  mermarIAChampions();
   partidoChamp = { ronda: busca.ronda, indice: busca.indice, lado: tie.a === champ.club ? 'a' : 'b' };
   partidoLiga = null;
   cerrarTemporada();
